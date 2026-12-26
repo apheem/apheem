@@ -148,7 +148,7 @@
       if (now - musicAt > 600 && d.human) { musicAt = now; audio.music('day', 1 - Math.min(d.sim.f[0].hp, d.sim.f[1].hp) / C.HP); }
     }
     const s = duel && duel.sim, slow = d && d.over && d.over < 1 && !d.quick ? 0.35 : 1;
-    stage.draw(s, paused ? 0 : dt * slow * (d && d.speed > 1.5 ? 1.6 : 1), { alpha: 0, thought: d ? d.thought : null });
+    stage.draw(s, paused ? 0 : dt * slow * (d && d.speed > 1.5 ? 1.6 : 1), { alpha: d ? Math.min(1, d.acc * 60) : 1, thought: d ? d.thought : null });
     const b = $('bubble'), showB = !!(d && d.mind && d.thought && !d.over && !paused && (!screen || screen === 'archive') && d.wait <= 0);
     if (b.hidden === showB) b.hidden = !showB;
     if (showB) { const p = stage.project(d.sim.f[1].x, d.sim.f[1].y + 142), w = b.offsetWidth, L = $('stage').offsetLeft, W = L + $('stage').clientWidth; b.style.transform = `translate(${Math.max(L + 6, Math.min(W - w - 6, L + p.x - w / 2))}px,${Math.max(58, p.y - 34)}px)`; }
@@ -175,8 +175,8 @@
     const c = $('btn-continue'); c.hidden = !week || week.phase === 'end'; if (week) c.textContent = week.phase === 'night' ? `Continue ${DAYS[week.day - 1]} night` : `Continue ${DAYS[week.day - 1]}`;
     $('btn-start').textContent = week && week.phase !== 'end' ? 'Start over' : 'Start the week'; $('btn-start').classList.toggle('go', c.hidden);
   }
-  const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold, and still fumbles. Start here.'], ['yellow', 'A regular', 'Punishes sloppy misses from the first bell.'], ['black', 'The best it has been', 'Its whole training run behind it before you walk in.']];
-  const FUMBLE = { white: 0.16, yellow: 0.06, black: 0.02 }; // how often it takes its second-best idea
+  const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold, and still fumbles. Start here.'], ['yellow', 'A regular', 'Punishes sloppy misses from the first bell. Expect to lose some days.'], ['black', 'The best it has been', 'Its whole training run behind it. None of our scripted fighters can live with it. You are welcome to try.']];
+  const FUMBLE = { white: 0.16, yellow: 0.11, black: 0.02 }; // how often it takes its second-best idea
   const meter = (b, col) => `<u style="--w:${Math.round((b.winRate || 0) * 100)}%;--b:${col || '#e9b44c'}"></u>`;
   const beltLine = (b) => (b ? `${num(b.bouts)} practice bouts. Beats the scripted test fighters ${pct(b.winRate || 0)} of the time.` : '');
   on('btn-start', () => {

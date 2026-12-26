@@ -31,7 +31,7 @@
 
   class NightCore {
     constructor(opts, on) {
-      const o = this.o = Object.assign({ seconds: 12, day: 1, seed: 1, evalBouts: 60, lr: 5e-4, eps: 0.1, sharp: 0.3, batch: 32, capacity: 20000, tau: 0.01, warm: 2500, every: 3, cloneShare: 0.7, boutEvery: 1 }, opts);
+      const o = this.o = Object.assign({ seconds: 12, day: 1, seed: 1, evalBouts: 60, lr: 8e-4, eps: 0.1, sharp: 0.3, batch: 32, capacity: 20000, tau: 0.01, warm: 2500, every: 4, cloneShare: 0.7, boutEvery: 1 }, opts);
       this.on = on || {}; this.old = DD.decodeNet(code(o.net)); this.ghost = DD.decodeNet(code(o.ghost) || DD.GHOST_PRIOR); this.net = this.old.clone();
       this.r = DD.rng((o.seed >>> 0) + 101); this.L = new DD.Learner(this.net, { lr: o.lr, batch: o.batch, capacity: o.capacity, tau: o.tau, seed: (o.seed >>> 0) + 7, clip: 1 });
       this.decisions = 0; const add = this.L.add.bind(this.L); this.L.add = (...a) => { this.decisions++; add(...a); };
