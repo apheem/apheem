@@ -1,6 +1,6 @@
 // Service worker: keeps a copy of the whole game on the device so it runs with no connection.
 // Bump VERSION whenever any file below changes; the next launch then picks up the new copy.
-const VERSION = 'glitch-defense-v2.0';
+const VERSION = 'glitch-defense-v2.0.1';
 const FILES = [
   './',
   'index.html',
@@ -33,10 +33,12 @@ self.addEventListener('activate', (e) => {
 });
 
 // Cache first: the game never waits on the network. Opening the app always loads the cached page.
-// Hollow Ark (hollow-ark/) shares this site, so its requests are left alone and never get this game's page.
+// Hollow Ark (hollow-ark/) and Don't Teach the Dummy (dummy/) share this site, so their requests are left alone
+// and never get this game's page.
+const NEIGHBOURS = ['hollow-ark/', 'dummy/'];
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
-  if (new URL(e.request.url).pathname.startsWith(new URL('hollow-ark/', self.registration.scope).pathname)) return;
+  if (NEIGHBOURS.some((n) => new URL(e.request.url).pathname.startsWith(new URL(n, self.registration.scope).pathname))) return;
   const key = e.request.mode === 'navigate' ? 'index.html' : e.request;
   e.respondWith(caches.open(VERSION).then((c) => c.match(key, { ignoreSearch: true })).then((hit) => hit || fetch(e.request)));
 });

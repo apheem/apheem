@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Don't teach the dummy</title>
+<meta name="claude:search" content="A sword-fighting game against a wooden training dummy whose brain is a real neural network. You fight one bout a day for seven days; each night it builds a straw clone of how you fought and practises against it with Q-learning, live in the browser. Bold cut-paper poster look in vermilion, ink and straw. One-on-one duel, fighting game, reinforcement learning toy.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#17110f">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" data-screen="title">
+  <main id="hall">
+    <canvas id="stage" tabindex="0" aria-label="The practice hall"></canvas>
+
+    <header id="hud" hidden>
+      <div class="side" id="side0"><b id="name0">You</b><div class="pips" id="pips0"></div></div>
+      <div class="clock"><span id="clock">45</span></div>
+      <div class="side right" id="side1"><b id="name1">Dummy</b><div class="pips" id="pips1"></div></div>
+    </header>
+    <div id="bubble" hidden></div>
+    <div id="call" aria-live="polite"></div>
+    <div class="corner">
+      <button id="btn-pause" class="mini" type="button" hidden>Pause</button>
+      <button id="btn-sound" class="mini" type="button">Sound on</button>
+    </div>
+
+    <section class="screen" id="s-title">
+      <h1>Don&#8217;t teach<br>the dummy</h1>
+      <p class="lede">Seven days, one bout a day. Every night the dummy builds a straw copy of you and practises on it until morning.</p>
+      <div class="row">
+        <button class="go" id="btn-start" type="button">Start the week</button>
+        <button id="btn-continue" class="go" type="button" hidden>Continue</button>
+      </div>
+      <div class="row quiet">
+        <button id="btn-how" type="button">How to fight</button>
+        <button id="btn-spar" type="button">Free sparring</button>
+        <button id="btn-archive" type="button">Watch it learn</button>
+      </div>
+    </section>
+
+    <section class="screen sheet" id="s-course" hidden>
+      <h2>How much does it know already?</h2>
+      <p>Each one is a real snapshot from the same training run. Whichever you pick, it starts studying you tonight.</p>
+      <div class="choices" id="courses"></div>
+      <div class="row quiet"><button data-back type="button">Back</button></div>
+    </section>
+
+    <section class="screen sheet" id="s-how" hidden>
+      <h2>How to fight</h2>
+      <div class="tri">
+        <div><b>Cut</b><span>Quick. Beats a heavy that is still winding up.</span></div>
+        <div><b>Heavy</b><span>Slow and long. Breaks a guard.</span></div>
+        <div><b>Guard</b><span>Hold it to stop cuts. Raise it at the last instant to parry anything.</span></div>
+        <div><b>Dash</b><span>Slips through blades for a moment, then you are winded.</span></div>
+        <div><b>Jump</b><span>Clears a heavy. Cut in the air to dive.</span></div>
+        <div><b>Habits</b><span>Whatever keeps working is what it will practise against tonight.</span></div>
+      </div>
+      <p class="keys"><b>Keyboard</b> A D move, W jump, J cut, K heavy, L or S guard, Shift dash. Arrow keys with Z X C work too.<br><b>Phone</b> Slide your left thumb to move. Buttons are on the right.<br><b>Gamepad</b> Works if you plug one in.</p>
+      <div class="row"><button class="go" id="btn-lesson" type="button">Warm up on straw</button><button data-back type="button">Back</button></div>
+    </section>
+
+    <section class="screen sheet" id="s-spar" hidden>
+      <h2>Free sparring</h2>
+      <p>One bout, nothing recorded, nothing learned.</p>
+      <div class="choices" id="spars"></div>
+      <label for="code">Paste a friend&#8217;s dummy</label>
+      <textarea id="code" rows="2" spellcheck="false" placeholder="A dummy&#8217;s brain is about 12,000 characters"></textarea>
+      <p id="code-msg" class="note"></p>
+      <div class="row"><button id="btn-code" type="button">Fight that one</button><button data-back type="button">Back</button></div>
+    </section>
+
+    <section class="screen archive" id="s-archive" hidden>
+      <div class="panel">
+        <h2>Watch it learn</h2>
+        <p id="arch-text"></p>
+        <svg id="curve" role="img" aria-label="Strength against bouts practised"></svg>
+        <div class="pickers"><label for="arch-l">Left<select id="arch-l"></select></label><label for="arch-r">Right<select id="arch-r"></select></label></div>
+        <div class="row quiet"><button id="btn-arch-again" type="button">Again</button><button data-back type="button">Back</button></div>
+      </div>
+    </section>
+
+    <section class="screen card" id="s-morning" hidden>
+      <div class="panel">
+        <h2 id="m-day">Monday</h2>
+        <p id="m-text"></p>
+        <div id="m-week" class="week"></div>
+        <div class="row"><button class="go" id="btn-fight" type="button">Take your place</button><button id="btn-home" type="button">Leave the hall</button></div>
+      </div>
+    </section>
+
+    <section class="screen card" id="s-result" hidden>
+      <div class="panel">
+        <h2 id="r-head">You win</h2>
+        <p id="r-text"></p>
+        <div id="r-stats" class="stats"></div>
+        <div class="row"><button class="go" id="btn-night" type="button">Go home</button><button id="btn-again" type="button" hidden>Again</button></div>
+      </div>
+    </section>
+
+    <section class="screen night" id="s-night" hidden>
+      <div class="nightbar">
+        <h2 id="n-head">Night one</h2>
+        <p id="n-text"></p>
+        <div class="figures"><div><b id="n-bouts">0</b><span>practice bouts</span></div><div><b id="n-win">&ndash;</b><span>won against the straw you</span></div></div>
+        <svg id="n-curve" role="img" aria-label="Share of practice bouts won tonight"></svg>
+        <button class="go" id="btn-dawn" type="button" hidden>Wait for morning</button>
+      </div>
+      <div class="slips" id="slips" aria-label="What the dummy noticed"></div>
+    </section>
+
+    <section class="screen sheet" id="s-end" hidden>
+      <h2 id="e-head">The week is over</h2>
+      <p id="e-text"></p>
+      <div id="e-week" class="week"></div>
+      <svg id="e-chart" role="img" aria-label="What each night was worth to the dummy, and how much of you it could guess"></svg>
+      <div id="e-lines" class="lines"></div>
+      <div class="row">
+        <button class="go" id="btn-self" type="button">Fight the straw you</button>
+        <button id="btn-copy" type="button">Copy your dummy&#8217;s brain</button>
+        <button id="btn-newweek" type="button">New week</button>
+      </div>
+      <p class="note" id="copy-msg"></p>
+    </section>
+
+    <section class="screen card" id="s-pause" hidden>
+      <div class="panel"><h2>Paused</h2><p>It does not mind waiting.</p><div class="row"><button class="go" id="btn-resume" type="button">Back to the bout</button><button id="btn-quit" type="button">Give up the bout</button></div></div>
+    </section>
+  </main>
+
+  <aside id="mind" hidden>
+    <div class="net"><canvas id="net" aria-label="The dummy's neurons, live"></canvas><span>Its brain, live</span></div>
+    <div class="bars" id="bars" aria-hidden="true"></div>
+    <ol class="top3" id="top3"></ol>
+    <div class="read" id="read"><b id="read-n">&ndash;</b><span id="read-t">of your moves guessed</span></div>
+  </aside>
+
+  <div id="pad" hidden>
+    <div id="stick"><i></i><span>Move</span></div>
+    <div id="keys">
+      <button data-k="jump" type="button">Jump</button><button data-k="dash" type="button">Dash</button><button data-k="guard" type="button">Guard</button>
+      <button data-k="cut" type="button" class="big">Cut</button><button data-k="heavy" type="button" class="big alt">Heavy</button>
+    </div>
+  </div>
+</div>
+<script src="js/sim.js"></script>
+<script src="js/brain.js"></script>
+<script src="js/weights.js"></script>
+<script src="js/ghost.js"></script>
+<script src="js/night.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/input.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
