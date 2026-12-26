@@ -15,7 +15,7 @@ if (!isMainThread) {
   const old = new DD.Pilot(new DD.Net(SIZES), { eps: 0.03, rand: r }), bots = DD.BOTS.map((k) => new DD.Bot(k, r)), drills = DD.DRILLS.map((k) => new DD.Bot(k, r));
   const ar = new TArena(me, me2, L, L); let owed = 0, seen = 0;
   while (!Atomics.load(ctl, 0)) {
-    const f = frac[0]; me.eps = EPS(f) * (0.4 + 1.2 * r()); me2.eps = EPS(f) * (0.4 + 1.2 * r()); const B = Atomics.load(ctl, 1), warm = Math.min(1, 0.04 + B / 2500); L.adam.lr = LR(f) * Math.min(1, warm * 2); // a slow first lesson
+    const f = frac[0]; me.eps = EPS(f) * (0.4 + 1.2 * r()); me2.eps = EPS(f) * (0.4 + 1.2 * r()); const B = Atomics.load(ctl, 1), warm = Math.min(1, 0.02 + B / 4000); L.adam.lr = LR(f) * Math.min(1, warm * 2); // a slow first lesson
     const u = r(), side = r() < 0.5 ? 0 : 1, nl = Math.min(SLOTS, Atomics.load(ctl, 4)); let opp = me2, feed = L;
     if (u < 0.12) { opp = drills[(r() * drills.length) | 0]; feed = null; }
     else if (u < 0.44) { opp = bots[(r() * bots.length) | 0]; feed = r() < 0.4 ? L : null; }
@@ -48,9 +48,9 @@ save(); next = 10;
 const ws = Array.from({ length: W }, (_, k) => new Worker(__filename, { workerData: { params, pool, ctl, frac, seed: 1000 + 77 * k } }));
 ws.forEach((w) => w.on('error', (e) => log('worker error ' + e.stack)));
 const iv = setInterval(() => {
-  const s = (Date.now() - t0) / 1000; F[0] = s / T; ema.lerp(net, C[1] < 2000 ? 0.3 : 0.02);
-  if (C[1] >= next) { save(); next = Math.max(next * 1.17, Math.min(next + 1200, C[1] * 1.17)); }
+  const s = (Date.now() - t0) / 1000; F[0] = s / T; ema.lerp(net, C[1] < 2000 ? 0.15 : 0.007);
+  if (C[1] >= next) { save(); next = C[1] < 3000 ? C[1] * 1.06 : C[1] + Math.min(1200, C[1] * 0.17); }
   if (s - lastPool > T / 40) { lastPool = s; new Float32Array(pool, slot * tmp.n * 4, tmp.n).set(ema.p); C[4] = Math.min(SLOTS, C[4] + 1); slot = C[4] < SLOTS ? C[4] : (Math.random() * SLOTS) | 0; }
   if (s - lastEval > 25) { lastEval = s; log(`${s.toFixed(0)}s bouts ${C[1]} upd ${C[3]} eps ${EPS(F[0]).toFixed(2)} lr ${LR(F[0]).toExponential(1)} | ${quick(12)}`); }
   if (s >= T || fs.existsSync(path.join(run, 'STOP'))) { C[0] = 1; clearInterval(iv); save(); log(`done ${s.toFixed(0)}s bouts ${C[1]} decisions ${C[2]} updates ${C[3]} | ${quick(40)}`); setTimeout(() => process.exit(0), 1500); }
-}, 20);
+}, 6);

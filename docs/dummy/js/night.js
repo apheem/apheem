@@ -22,10 +22,17 @@
     }
   }
 
+  // You, but better: your habits, with a stronger fighter's judgement on some of the choices. The clone alone is
+  // clumsier than you are, and a dummy that only ever met the clone would be in for a surprise.
+  class Sharper {
+    constructor(straw, wise, share, rand) { this.straw = straw; this.wise = wise; this.share = share; this.rand = rand; this.last = 0; }
+    act(sim, i) { return (this.last = this.straw.last = this.rand() < this.share ? this.wise.act(sim, i) : this.straw.act(sim, i)); }
+  }
+
   class NightCore {
     constructor(opts, on) {
-      const o = this.o = Object.assign({ seconds: 12, day: 1, seed: 1, evalBouts: 60, lr: 5e-4, eps: 0.1, batch: 32, capacity: 20000, tau: 0.01, warm: 2500, every: 3, cloneShare: 0.7, boutEvery: 1 }, opts);
-      this.on = on || {}; this.old = DD.decodeNet(code(o.net)); this.ghost = DD.decodeNet(code(o.ghost)); this.net = this.old.clone();
+      const o = this.o = Object.assign({ seconds: 12, day: 1, seed: 1, evalBouts: 60, lr: 5e-4, eps: 0.1, sharp: 0.3, batch: 32, capacity: 20000, tau: 0.01, warm: 2500, every: 3, cloneShare: 0.7, boutEvery: 1 }, opts);
+      this.on = on || {}; this.old = DD.decodeNet(code(o.net)); this.ghost = DD.decodeNet(code(o.ghost) || DD.GHOST_PRIOR); this.net = this.old.clone();
       this.r = DD.rng((o.seed >>> 0) + 101); this.L = new DD.Learner(this.net, { lr: o.lr, batch: o.batch, capacity: o.capacity, tau: o.tau, seed: (o.seed >>> 0) + 7, clip: 1 });
       this.decisions = 0; const add = this.L.add.bind(this.L); this.L.add = (...a) => { this.decisions++; add(...a); };
       this.bouts = 0; this.win = 0.5; this.dealt = 0; this.taken = 0; this.curve = []; this.halt = false; this.t0 = 0; this.lastP = 0; this.lastB = 0; this.result = null; this.gen = this.work();
@@ -50,22 +57,24 @@
     anywhere(r) { const g = 90 + r() * 330, c = 60 + r() * (780 - g); return r() < 0.5 ? { x0: c, x1: c + g } : { x0: c + g, x1: c }; }
 
     *work() {
-      const o = this.o, L = this.L, r = this.r, S = (o.seed >>> 0) * 13, N = o.evalBouts;
+      const o = this.o, L = this.L, r = this.r, S = (o.seed >>> 0) * 13;
       const worth = (m) => m.win + 0.5 * (1 - m.win - m.lost) + 0.5 * (m.dealt - m.taken) / DD.C.HP;
       // 1. How does it do against you as it is? These bouts are also the first thing it learns from
-      let t = now(); const before = yield* this.measure(this.net, N, S + 5000, false, L, true); const cost = (now() - t) / N;
+      let t = now(); yield* this.measure(this.net, 12, S + 4000, false, L, true);
+      const N = Math.round(Math.max(o.evalBouts, Math.min(160, 70 * o.seconds / ((now() - t) / 12)))); // as many as fit in 7% of the night
+      t = now(); const before = yield* this.measure(this.net, N, S + 5000, false, L, true), cost = (now() - t) / N;
       this.win = before.win; before.self = 0.5;
       // 2. Practice
-      const tail = Math.min(o.seconds * 1000 * 0.3, cost * (N * 2.4 + 60)), endAt = this.t0 + o.seconds * 1000 - tail, from = now(), span = Math.max(1, endAt - from);
+      const tail = Math.min(o.seconds * 1000 * 0.3, cost * (N * 3 + 160)), endAt = this.t0 + o.seconds * 1000 - tail, from = now(), span = Math.max(1, endAt - from);
       const me = new DD.Pilot(this.net, { eps: o.eps, rand: r }), straw = new DD.GhostPilot(this.ghost, { rand: r }), self = new DD.Pilot(this.old, { eps: 0.05, rand: r });
-      const belts = (DD.BELTS || []).slice(-4).map((b) => { try { return DD.decodeNet(b.net); } catch (e) { return null; } }).filter((n) => n && n.sizes[0] === DD.OBS), belt = belts.length ? new DD.Pilot(belts[0], { eps: 0.05, rand: r }) : null;
+      const belts = (DD.BELTS || []).slice(-4).map((b) => { try { return DD.decodeNet(b.net); } catch (e) { return null; } }).filter((n) => n && n.sizes[0] === DD.OBS), belt = belts.length ? new DD.Pilot(belts[0], { eps: 0.05, rand: r }) : null, wise = new Sharper(straw, new DD.Pilot(this.old, { eps: 0, temp: 0.1, rand: r }), 0, r);
       const a = new Practice(straw, me, L), snaps = []; let owed = 0, seen = this.decisions, nextSnap = 0.5;
       while (!this.halt && now() < endAt) {
         const f = (now() - from) / span; me.eps = o.eps * (1 - 0.8 * f); L.adam.lr = o.lr * (1 - 0.7 * f);
-        const vs = r() < o.cloneShare ? straw : belt && r() < 0.5 ? belt : self; if (vs === belt) belt.net = belts[(r() * belts.length) | 0];
-        const usual = vs === straw && r() < 0.6; straw.temp = usual ? 1 : 0.8 + r() * 0.7; a.pilots[0] = vs;
+        let vs = r() < o.cloneShare ? straw : belt && r() < 0.5 ? belt : self; const pick = () => belts[(r() * belts.length) | 0]; if (vs === belt) belt.net = pick();
+        const usual = vs === straw && r() < 0.5; if (vs === straw && !usual && o.sharp > 0) { vs = wise; wise.share = r() * 2 * o.sharp; wise.wise.net = belt && r() < 0.6 ? pick() : this.old; } straw.temp = usual ? 1 : 0.8 + r() * 0.7; a.pilots[0] = vs;
         const reset = usual ? { x0: 290, x1: 610 } : this.anywhere(r); if (!usual && r() < 0.4) { reset.hp0 = 2 + 2 * ((r() * 6) | 0); reset.hp1 = 2 + 2 * ((r() * 6) | 0); }
-        const show = vs === straw && this.on.bout && reset.hp0 === undefined && now() - this.lastB > o.boutEvery * 1000, d0 = a.dealt[0], d1 = a.dealt[1];
+        const show = (vs === straw || vs === wise) && this.on.bout && reset.hp0 === undefined && now() - this.lastB > o.boutEvery * 1000, d0 = a.dealt[0], d1 = a.dealt[1];
         a.begin(reset, show);
         while (!a.tick()) {
           owed += (this.decisions - seen) / o.every; seen = this.decisions;
@@ -81,15 +90,14 @@
       }
       // 3. Which version of tonight's brain is best? Then measure that one on fresh bouts, as it will be stored
       const store = (n) => DD.decodeNet(DD.encodeNet(n)), tries = L.updates ? [store(L.target), store(this.net), ...snaps.map(store)] : [];
-      let best = null, bs = -9; for (const n of tries) { const m = yield* this.measure(n, 24, S + 9000), w = worth(m); if (w > bs) { bs = w; best = n; } }
+      const ranked = []; for (const n of tries) { const m = yield* this.measure(n, 24, S + 9000); ranked.push([worth(m) + 0.5 * (yield* this.measure(n, 16, S + 9500, true)).win, n]); }
+      ranked.sort((x, y) => y[0] - x[0]);
       const judge = function* (n) { const m = yield* this.measure(n, N, S + 5000, false); m.self = (yield* this.measure(n, N >> 1, S + 7000, true)).win; return m; }.bind(this);
       const good = (m) => m.win >= before.win - 0.001 && worth(m) >= worth(before) && m.self >= 0.33;
       let out = this.old, after = before, kept = false, blend = 1, tried = null;
-      if (best) {
-        const m = tried = yield* judge(best);
-        if (good(m)) { out = best; after = m; kept = true; }
-        else { const half = store(this.old.clone().lerp(best, 0.5)), h = yield* judge(half); if (good(h)) { out = half; after = h; kept = true; blend = 0.5; } else blend = 0; }
-      }
+      const list = ranked.slice(0, 2).map((x) => [1, x[1]]); if (list.length) list.push([0.5, store(this.old.clone().lerp(list[0][1], 0.5))]);
+      for (const [b, n] of list) { const m = yield* judge(n); if (!tried) tried = m; if (good(m)) { out = n; after = m; kept = true; blend = b; break; } }
+      if (!kept) blend = 0;
       this.win = after.win; this.curve.push({ t: 1, win: +after.win.toFixed(3), bouts: this.bouts });
       this.result = { net: kept ? DD.encodeNet(out) : code(o.net), kept, blend, before, after, tried, bouts: this.bouts, updates: L.updates, decisions: this.decisions, curve: this.curve, seconds: +((now() - this.t0) / 1000).toFixed(2) };
       this.tell(true); if (this.on.done) this.on.done(this.result);
@@ -113,7 +121,7 @@
 
   class Night {
     constructor(opts) { this.o = opts || {}; this.mode = null; this.core = null; this.worker = null; this.over = false; this.halted = false; }
-    get opts() { const o = this.o, p = {}; for (const k of ['day', 'seconds', 'seed', 'evalBouts', 'lr', 'eps', 'batch', 'warm', 'every', 'tau', 'cloneShare', 'boutEvery']) if (o[k] !== undefined) p[k] = o[k]; p.net = code(o.net); p.ghost = code(o.ghost); return p; }
+    get opts() { const o = this.o, p = {}; for (const k of ['day', 'seconds', 'seed', 'evalBouts', 'lr', 'eps', 'batch', 'warm', 'every', 'tau', 'sharp', 'cloneShare', 'boutEvery']) if (o[k] !== undefined) p[k] = o[k]; p.net = code(o.net); p.ghost = code(o.ghost); return p; }
     start() { this.begin(); return this; }
     async begin() {
       if (typeof Worker !== 'undefined' && typeof document !== 'undefined' && this.o.mode !== 'main') {

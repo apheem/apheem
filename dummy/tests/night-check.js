@@ -42,7 +42,7 @@ function standIn() { // no belts yet: a quick dummy of our own
 function night(opts) { return new Promise((yes) => { let bouts = [], prog = 0; const n = new DD.Night(Object.assign({ onProgress: () => prog++, onBout: (b) => bouts.push(b), onDone: (r) => yes({ r, bouts, prog }) }, opts)); n.start(); }); }
 
 async function main() {
-  const bi = args[1] === undefined ? Math.min(3, (DD.BELTS || []).length - 1) : +args[1], start = DD.BELTS && DD.BELTS.length ? DD.decodeNet(DD.BELTS[bi].net) : standIn();
+  const bi = args[1] === undefined ? Math.min(2, (DD.BELTS || []).length - 1) : +args[1], start = DD.BELTS && DD.BELTS.length ? DD.decodeNet(DD.BELTS[bi].net) : standIn();
   console.log('dummy:', DD.BELTS ? DD.BELTS[bi].name + ' of ' + DD.BELTS.length : 'stand-in', '| prior:', !!DD.GHOST_PRIOR);
   console.log('Recorder');
   const pl = new Regular(DD.rng(77)), r = DD.rng(78), recs = [0, 1].map(() => { const rec = new DD.Recorder(1); bout(pl, start, r, rec); return rec; });
@@ -56,6 +56,10 @@ async function main() {
   console.log('Habits'); for (const h of DD.habits(back)) console.log(`  ${h.score.toFixed(2)} ${h.id.padEnd(9)} ${h.text}  |  ${h.detail}`);
   if (DD.Bot || fs.existsSync(path.join(__dirname, '../train/bots.js'))) { if (!DD.Bot) require('../train/bots.js'); const o = new DD.Bot('turtle', DD.rng(3)), w = new DD.Recorder(2); for (let k = 0; k < 2; k++) { const plr = { reset() { o.reset(); this.a = 0; }, act(s, i) { if (s.frame % 6 === 0) { o.see(s, i); this.a = s.canAct(i) ? o.act(s, i) : DD.idleFor(s, i); } return this.a; } }; bout(plr, start, r, w); } console.log('Changes, if the next day a turtle turned up'); for (const h of DD.habitChanges(back, [w])) console.log(`  ${h.kind.padEnd(7)} ${h.text}  |  ${h.detail}`); }
   console.log(`Night, ${SEC} s on the main thread`);
+  const g2 = DD.decodeNet(DD.encodeNet(ghost)), t2 = new DD.Recorder(), gp = DD.Ghost.pilot(g2, { rand: DD.rng(6) }), straw = { reset() { this.a = 0; }, act(s, i) { if (s.frame % 6 === 0) this.a = s.canAct(i) ? gp.act(s, i) : DD.idleFor(s, i); return this.a; } }, t3 = new DD.Recorder();
+  for (let k = 0; k < 30; k++) { bout(straw, start, r, t2); bout(pl, start, r, t3); } const tell = (x) => { const h = DD.habitStudy([x]).sit; return [h.hurt.c[A.JUMP_B] / h.hurt.n, h.opener.c[A.DASH_F] / h.opener.n]; }, [c1, c2] = tell(t2), [p1, p2] = tell(t3);
+  console.log(`  jumps away after being hit: player ${pc(p1)}, clone ${pc(c1)}; opens by dashing in: player ${pc(p2)}, clone ${pc(c2)}`); ok(c1 > 0.5 && c2 > 0.4, 'the clone has the habits, also after a trip through text');
+  { const t = Date.now(); let n = null; const res = await new Promise((yes) => { n = new DD.Night({ net: start, ghost, seconds: 30, seed: 2, mode: 'main', slice: 25, onDone: yes }); n.start(); setTimeout(() => n.stop(), 1500); }); ok(Date.now() - t < 5000 && !!res.net, `stop() ends the night early (${Date.now() - t} ms, ${res.updates} updates)`); }
   const { r: z, bouts, prog } = await night({ net: start, ghost, day: 1, seconds: SEC, seed: 5, mode: 'main', slice: 25 }), show = (m) => `win ${pc(m.win)}, gives ${m.dealt}, takes ${m.taken}` + (m.self !== undefined ? `, against its old self ${pc(m.self)}` : '');
   console.log(`  ${z.bouts} bouts, ${z.updates} updates, ${z.decisions} decisions in ${z.seconds} s; kept ${z.kept} (blend ${z.blend}); ${prog} progress calls, ${bouts.length} bouts to show`);
   console.log('  versus the clone: before', show(z.before), '| after', show(z.after)); console.log('  curve', z.curve.map((c) => Math.round(c.win * 100)).join(' '));

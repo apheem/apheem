@@ -21,6 +21,7 @@
     screen = name; $('app').dataset.screen = name || 'bout';
     for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 's-' + name;
     const el = name && $('s-' + name); if (el) el.scrollTop = 0;
+    $('hint').hidden = touch || !!name || !(duel && duel.human && !duel.lesson && (!duel.week || week.day < 3));
     $('btn-pause').hidden = !(duel && duel.human && !name);
     $('pad').hidden = !(touch && duel && duel.human && !name);
     $('hud').hidden = !duel || name === 'night' || name === 'result' || name === 'morning';
@@ -28,8 +29,8 @@
     input.enabled = !!(duel && duel.human && !name); if (input.enabled) $('stage').focus({ preventScroll: true });
     fit();
   }
-  function fit() { const r = hall.getBoundingClientRect(); if (r.width && r.height) stage.resize(r.width, r.height, window.devicePixelRatio || 1); }
-  new ResizeObserver(fit).observe(hall);
+  function fit() { const r = $('stage').getBoundingClientRect(); if (r.width && r.height) stage.resize(r.width, r.height, window.devicePixelRatio || 1); }
+  new ResizeObserver(fit).observe($('stage'));
   addEventListener('pointerdown', (e) => { audio.unlock(); if (e.pointerType === 'touch' && !touch) { touch = true; show(screen); } }, true);
   addEventListener('keydown', () => audio.unlock(), true);
   function call(text, small) { const c = $('call'); c.className = ''; void c.offsetWidth; c.textContent = text; c.className = small ? 'on small' : 'on'; }
@@ -148,14 +149,14 @@
     stage.draw(s, paused ? 0 : dt * slow * (d && d.speed > 1.5 ? 1.6 : 1), { alpha: 0, thought: d ? d.thought : null });
     const b = $('bubble'), showB = !!(d && d.mind && d.thought && !d.over && !paused && (!screen || screen === 'archive') && d.wait <= 0);
     if (b.hidden === showB) b.hidden = !showB;
-    if (showB) { const p = stage.project(d.sim.f[1].x, d.sim.f[1].y + 142), w = b.offsetWidth, W = hall.clientWidth; b.style.transform = `translate(${Math.max(6, Math.min(W - w - 6, p.x - w / 2))}px,${Math.max(58, p.y - 34)}px)`; }
+    if (showB) { const p = stage.project(d.sim.f[1].x, d.sim.f[1].y + 142), w = b.offsetWidth, L = $('stage').offsetLeft, W = L + $('stage').clientWidth; b.style.transform = `translate(${Math.max(L + 6, Math.min(W - w - 6, L + p.x - w / 2))}px,${Math.max(58, p.y - 34)}px)`; }
     drawMind(now);
   }
   function pause() { if (!duel || !duel.human || screen || duel.over) return; paused = true; show('pause'); }
   function resume() { paused = false; show(null); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
   on('btn-pause', pause); on('btn-resume', resume);
-  on('btn-quit', () => { paused = false; if (duel.week) { duel.sim.f[0].hp = 0; duel.sim.done = true; duel.sim.winner = 1; const d = duel; d.ended = true; d.gaveUp = true; d.onEnd(1, d); } else title(); }, 'back');
+  on('btn-quit', () => { paused = false; if (duel.week) { duel.sim.f[0].hp = 0; duel.sim.done = true; duel.sim.winner = 1; const d = duel; d.ended = true; d.gaveUp = true; d.onEnd(1, d); } else if (duel.lesson) leaveLesson(); else title(); }, 'back');
 
   // ---- Title and side rooms ----
   function title() {
@@ -164,9 +165,10 @@
     const c = $('btn-continue'); c.hidden = !week || week.phase === 'end'; if (week) c.textContent = week.phase === 'night' ? `Continue ${DAYS[week.day - 1]} night` : `Continue ${DAYS[week.day - 1]}`;
     $('btn-start').textContent = week && week.phase !== 'end' ? 'Start over' : 'Start the week'; $('btn-start').classList.toggle('go', c.hidden);
   }
-  const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold.'], ['green', 'A regular', 'Punishes sloppy misses. A fair first week.'], ['black', 'The best it has been', 'Its whole training run behind it before you walk in.']];
+  const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold, and still fumbles. Start here.'], ['yellow', 'A regular', 'Punishes sloppy misses from the first bell.'], ['black', 'The best it has been', 'Its whole training run behind it before you walk in.']];
+  const FUMBLE = { white: 0.16, yellow: 0.06, black: 0.02 }; // how often it takes its second-best idea
   const meter = (b, col) => `<u style="--w:${Math.round((b.winRate || 0) * 100)}%;--b:${col || '#e9b44c'}"></u>`;
-  const beltLine = (b) => (b ? `${num(b.bouts)} practice bouts. Beats our test fighters ${pct(b.winRate || 0)} of the time.` : '');
+  const beltLine = (b) => (b ? `${num(b.bouts)} practice bouts. Beats the scripted test fighters ${pct(b.winRate || 0)} of the time.` : '');
   on('btn-start', () => {
     $('courses').innerHTML = COURSES.map(([id, n, t]) => { const b = belts().find((x) => x.id === id); return `<button type="button" data-c="${id}"><b>${n}</b><span>${t} ${b ? beltLine(b) : ''}</span>${b ? meter(b) : ''}</button>`; }).join('');
     show('course');
@@ -194,7 +196,8 @@
   }
 
   // ---- Warm-up ----
-  on('btn-lesson', lesson, 'start');
+  let lessonFrom = null; const leaveLesson = () => { if (lessonFrom === 'morning' && week) morning(); else title(); };
+  on('btn-lesson', () => { lessonFrom = null; lesson(); }, 'start'); on('btn-warm', () => { lessonFrom = 'morning'; lesson(); }, 'start');
   function lesson() {
     const k = (key, name) => (touch ? name : key), near = (s) => Math.abs(s.f[0].x - s.f[1].x);
     const come = (s, act) => (near(s) > 104 ? A.FWD : act);
@@ -207,14 +210,14 @@
       { t: `Jump, then cut in the air (${k('W, then J', 'Jump, then Cut')})`, foe: () => A.IDLE, ok: (e) => e && e.type === 'hit' && e.who === 0 && duel.sim.f[0].y > 0 },
       { t: 'Raise your guard just as it lands to parry. Worth learning', foe: (s) => (s.frame % 100 < 6 ? come(s, A.HEAVY) : come(s, A.IDLE)), ok: (e) => e && e.type === 'parry' && e.who === 0 },
     ];
-    let n = 0, told = 0; const done = () => { n++; told = 0; audio.ui('stamp'); if (n >= steps.length) { call('That is all of it'); setTimeout(() => { if (duel && duel.lesson) title(); }, 1700); } };
+    let n = 0, told = 0; const done = () => { n++; told = 0; audio.ui('stamp'); if (n >= steps.length) { call('That is all of it'); setTimeout(() => { if (duel && duel.lesson) leaveLesson(); }, 1700); } };
     begin({ lesson: true, title: 'Warm up', day: 2, reset: { time: 60 * 60 * 30 }, sides: [{ human: true, kind: 'player', name: 'You' }, { kind: 'straw', name: 'Straw', script: (s) => {
       if (n >= steps.length) return A.IDLE;
       if (told === 0 || s.frame - told > 260) { told = s.frame || 1; call(steps[n].t, true); }
       if (s.f[0].hp < 5) { s.f[0].hp = C.HP; pips(); } if (s.f[1].hp < 5) { s.f[1].hp = C.HP; pips(); }
       if (!steps[n].foe) return A.IDLE; if (steps[n].ok(null, s)) done();
       return n < steps.length ? steps[n].foe(s) : A.IDLE;
-    } }], onEvent: (e) => { if (n < steps.length && steps[n].ok(e, duel.sim)) done(); }, onEnd: title });
+    } }], onEvent: (e) => { if (n < steps.length && steps[n].ok(e, duel.sim)) done(); }, onEnd: leaveLesson });
     audio.setDay(1); audio.music('day', 0.1); show(null);
   }
 
@@ -232,13 +235,14 @@
   function morning() {
     duel = null; week.phase = 'morning'; save(); stage.setScene('day', { day: week.day }); stage.setCast('player', 'dummy'); audio.setDay(week.day); audio.music('day', 0); audio.ui('page');
     $('m-day').textContent = DAYS[week.day - 1]; const n = week.nights[week.nights.length - 1];
-    $('m-text').textContent = WORDS[week.day - 1] + (n ? (n.kept ? ` It beat the straw you in ${pct(n.after)} of its bouts by morning, up from ${pct(n.before)}.` : ' It practised all night and learned nothing it could use. You gave it a hard time.') : '');
+    $('m-text').textContent = WORDS[week.day - 1] + (n ? (n.kept ? ` It beat the straw you in ${pct(n.after)} of its bouts by morning, up from ${pct(n.before)}.` : n.before > 0.88 ? ' It has run out of things to learn from the old you. Bring it a new one.' : ' It practised all night and learned nothing it could use. You gave it a hard time.') : '');
+    $('btn-warm').hidden = week.day > 1;
     weekStrip($('m-week')); show('morning');
   }
   on('btn-home', title, 'back');
   on('btn-fight', () => {
     const rec = new DD.Recorder(); let ghost = null; if (week.ghost) ghost = DD.decodeNet(week.ghost);
-    begin({ week: true, title: DAYS[week.day - 1], day: week.day, rec, ghost, mind: true, sides: [{ human: true, kind: 'player', name: 'You' }, { kind: 'dummy', name: week.nights.length ? `Dummy, ${week.nights.length} ${week.nights.length === 1 ? 'night' : 'nights'} on you` : 'Dummy', pilot: new DD.Pilot(DD.decodeNet(week.net), { temp: 0.03 }) }], onEnd: afterBout });
+    begin({ week: true, title: DAYS[week.day - 1], day: week.day, rec, ghost, mind: true, sides: [{ human: true, kind: 'player', name: 'You' }, { kind: 'dummy', name: week.nights.length ? `Dummy, ${week.nights.length} ${week.nights.length === 1 ? 'night' : 'nights'} on you` : 'Dummy', pilot: new DD.Pilot(DD.decodeNet(week.net), { temp: FUMBLE[week.course] || 0.03 }) }], onEnd: afterBout });
     show(null);
   }, 'start');
   function afterBout(w, d) {
@@ -274,6 +278,7 @@
       const net = ghost.net || ghost, code = DD.encodeNet(net);
       let notes = DD.habits(recs.slice(-1)).slice(0, quick);
       if (recs.length > 1 && DD.habitChanges) { const c = DD.habitChanges(DD.habits(recs.slice(-2, -1)), DD.habits(recs.slice(-1))).slice(0, 1).map((x) => (typeof x === 'string' ? { text: x, good: true } : Object.assign({ good: true }, x))); notes = notes.slice(0, quick - c.length).concat(c); }
+      if (notes.length < 3) for (const h of DD.habits(recs)) if (notes.length < 3 && !notes.some((n) => n.id === h.id)) notes.push(h); // a short bout: fall back on the whole week
       notes.forEach((n, i) => setTimeout(() => { if (screen !== 'night' || night !== token.n) return; const s = document.createElement('div'); s.className = 'slip' + (n.good ? ' good' : ''); s.textContent = n.text; if (n.detail) { const m = document.createElement('small'); m.textContent = n.detail; s.append(m); } $('slips').append(s); audio.ui('page'); }, 1200 + i * 2100));
       $('n-text').textContent = 'It is practising on the straw you. These are real bouts from its training, as they happen.';
       let shown = 0;
@@ -285,7 +290,7 @@
           if (night !== token.n) return; night = null; const kept = r.kept !== false;
           week.net = r.net; week.ghost = code; week.nights.push({ before: r.before.win, after: r.after.win, bouts: r.bouts, updates: r.updates, kept }); week.day++; week.phase = 'morning'; save();
           $('n-bouts').textContent = num(r.bouts); $('n-win').textContent = pct(r.after.win);
-          $('n-text').textContent = kept ? `Before tonight it beat the straw you ${pct(r.before.win)} of the time. Now it is ${pct(r.after.win)}.` : 'Nothing it tried tonight worked better than what it already does. It keeps yesterday\u2019s brain.';
+          $('n-text').textContent = kept ? `Before tonight it beat the straw you ${pct(r.before.win)} of the time. Now it is ${pct(r.after.win)}.` : r.before.win > 0.88 ? `It already beat the straw you ${pct(r.before.win)} of the time. It had nothing left to learn from how you fight.` : 'Nothing it tried tonight worked better than what it already does. It keeps yesterday\u2019s brain.';
           $('btn-dawn').hidden = false; audio.ui('stamp');
         },
       });

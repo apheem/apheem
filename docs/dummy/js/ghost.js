@@ -149,8 +149,9 @@
       o.lr = o.lr || (prior ? 1e-3 : 2e-3); o.pull = o.pull || (prior ? 1e-3 : 3e-4);
       const fresh = () => (prior ? prior.clone() : new DD.Net([DD.OBS, 48, NA], 5 + (o.day || 0)));
       const all = [], cnt = new Float32Array(NA); let N = 0;
-      bouts.forEach((ss, i) => { const age = Math.pow(o.fade, bouts.length - 1 - i); ss.forEach((q, j) => { cnt[q.a] += age; N += age; all.push({ x: q.x, a: q.a, age, w: 0, lam: 0, prior: null, hold: ((j / 16) | 0) % 5 === (i + 2) % 5 }); }); });
-      const net = fresh(); if (all.length < 20) { net.fit = { n: all.length, held: 0, agreement: 0, likelihood: 0, priorAgreement: 0, majority: 0, epochs: 0, prior: !!prior, ms: 0 }; return net; }
+      bouts.forEach((ss, i) => { const age = Math.pow(o.fade, bouts.length - 1 - i), run = Math.max(3, Math.min(16, (ss.length / 10) | 0)); ss.forEach((q, j) => { cnt[q.a] += age; N += age; all.push({ x: q.x, a: q.a, age, w: 0, lam: 0, prior: null, hold: ((j / run) | 0) % 5 === (i + 2) % 5 }); }); });
+      const net = fresh(); if (o.reflex !== false) net.reflex = reflexes(recorders, o.fade);
+      if (all.length < 20) { net.fit = { n: all.length, held: 0, agreement: 0, likelihood: 0, priorAgreement: 0, majority: 0, epochs: 0, prior: !!prior, ms: 0 }; return net; }
       // Rare actions weigh more while learning; the same factor is taken out of the odds afterwards
       const present = cnt.filter((c) => c > 0).length, cw = new Float32Array(NA).fill(1); for (let k = 0; k < NA; k++) if (cnt[k] > 0) cw[k] = Math.min(4, Math.max(0.4, Math.pow(N / present / cnt[k], o.rebalance)));
       o.logw = Array.from(cw, Math.log); const lam = prior ? 60 / (60 + N) : 0;
@@ -166,13 +167,51 @@
     pilot(net, opts) { return new GhostPilot(asNet(net), opts); },
     score,
   };
-  // Fights like the clone: draws from its odds, and keeps walking for a while like a person would.
+  // Reflexes. A net only sees the present moment, not that it was hit a second ago, so your answers to six telling
+  // events are counted straight from the record and travel with the clone's net (net.reflex, and in its encoded text).
+  const REFLEX = ['opener', 'hurt', 'landed', 'blocked', 'foiled', 'heavy'];
+  function reflexes(recorders, fade) {
+    const list = asList(recorders).filter((x) => x.bouts.length), out = {}; for (const k of REFLEX) out[k] = new Array(NA).fill(0);
+    list.forEach((x, i) => { const st = study([x]), w = Math.pow(fade, list.length - 1 - i); for (const k of REFLEX) for (let a = 0; a < NA; a++) out[k][a] += st.sit[k].c[a] * w; });
+    for (const k of REFLEX) { let n = 0; for (let a = 0; a < NA; a++) n += out[k][a] = Math.round(out[k][a] * 100) / 100; if (!n) delete out[k]; }
+    return out;
+  }
+  // Which of those events is fighter i answering right now? key tells one event from the next
+  function moment(sim, i) {
+    const p = sim.f[i], q = sim.f[1 - i], f = sim.frame, d = Math.abs(p.x - q.x);
+    if (p.m1 === M.NONE && f < 240) return { id: 'opener', key: 0 };
+    if (p.lastDmgAge < 62 && p.moveAge > p.lastDmgAge) return { id: 'hurt', key: f - p.lastDmgAge };
+    if (q.st === S.HEAVY && q.t >= 9 && q.t < C.HEAVY.up && d < 230) return { id: 'heavy', key: f - q.t };
+    if (p.st === S.GUARD && q.st === S.RECOIL) return { id: 'blocked', key: f - q.t };
+    if (p.m1 === M.CUT && q.st === S.GUARD && d < 140 && p.moveAge >= 22 && p.moveAge < 36) return { id: 'foiled', key: f - p.moveAge };
+    if (q.lastDmgAge < 45 && p.moveAge > q.lastDmgAge) return { id: 'landed', key: f - q.lastDmgAge };
+    return null;
+  }
+  // The clone's odds for each action right now, reflexes included
+  Ghost.odds = function (net, sim, i, out) {
+    const p = softmax(net.forward(sim.observe(i, Ghost.x || (Ghost.x = new Float32Array(DD.OBS)))), 1, out || new Float32Array(NA)), m = net.reflex && sim.f[i].st !== S.AIR ? moment(sim, i) : null, c = m && net.reflex[m.id];
+    if (c) { let n = 0; for (const v of c) n += v; const k = n / (n + 1); for (let a = 0; a < NA; a++) p[a] = p[a] * (1 - k) + k * c[a] / n; }
+    return p;
+  };
+  // The reflexes ride along as a fourth part of the encoded net, which plain readers ignore
+  const enc = DD.encodeNet, dec = DD.decodeNet;
+  DD.encodeNet = (net) => enc(net) + (net.reflex ? ';' + JSON.stringify(net.reflex) : '');
+  DD.decodeNet = (text) => { const net = dec(text), t = text.split(';')[3]; if (t) try { const v = JSON.parse(t), ok = {}; for (const k of REFLEX) if (Array.isArray(v[k]) && v[k].length === NA && v[k].every((x) => x >= 0)) ok[k] = v[k]; net.reflex = ok; } catch (e) { /* a clone without reflexes */ } return net; };
+
+  // Fights like the clone: draws from its odds, answers events the way you do, and keeps walking for a while like a person would.
   class GhostPilot {
-    constructor(net, opts) { const o = opts || {}; this.net = net; this.temp = o.temp || 1; this.rand = o.rand || Math.random; this.hold = o.hold === undefined ? 0.6 : o.hold; this.x = new Float32Array(DD.OBS); this.q = new Float32Array(NA); this.last = 0; }
+    constructor(net, opts) { const o = opts || {}; this.net = net; this.temp = o.temp || 1; this.rand = o.rand || Math.random; this.hold = o.hold === undefined ? 0.6 : o.hold; this.x = new Float32Array(DD.OBS); this.q = new Float32Array(NA); this.last = 0; this.key = -1; this.stay = 0; }
+    draw(c, n) { let u = this.rand() * n; for (let k = 0; k < NA; k++) { u -= c[k]; if (u <= 0 && c[k] > 0) return k; } return 0; }
     act(sim, i) {
+      if (sim.frame === 0) { this.key = -1; this.stay = 0; this.last = 0; }
+      const m = this.net.reflex && sim.f[i].st !== S.AIR ? moment(sim, i) : null, c = m && this.net.reflex[m.id]; let n = 0; if (c) for (const v of c) n += v;
+      const trust = this.rand() < n / (n + 1);
+      if (n && m.id !== 'opener' && m.key !== this.key) { this.key = m.key; if (trust) { const a = this.draw(c, n); this.stay = a < 4 ? 3 : 0; return (this.last = a); } }
+      if (this.stay > 0) { this.stay--; return this.last; }
       sim.observe(i, this.x); const p = softmax(this.net.forward(this.x), this.temp, this.q), was = this.last;
       let u = this.rand(), a = NA - 1; for (let k = 0; k < NA; k++) { u -= p[k]; if (u <= 0) { a = k; break; } }
       if (a < 3 && a !== was && (was < 3 || (was === A.GUARD && sim.f[i].st === S.GUARD)) && p[was] > 0.08 && this.rand() < this.hold) a = was;
+      if (a > 2 && n && m.id === 'opener' && trust) a = this.draw(c, n);
       return (this.last = a);
     }
   }
@@ -248,12 +287,12 @@
     const st = recorders && recorders.sit ? recorders : study(recorders), o = opts || {}, out = [], sumBase = st.base.reduce((a, b) => a + b, 0) || 1;
     const add = (id, text, detail, share, n, action, score) => out.push({ id, text, detail, share, n, action, score });
     for (const id of Object.keys(SITS)) {
-      const Q = SITS[id], c = st.sit[id], a = lead(c.c), k = c.c[a], share = c.n ? k / c.n : 0; if (c.n < Q.min || (share < 0.5 && !(c.n >= 8 && share >= 0.42))) continue;
+      const Q = SITS[id], c = st.sit[id], a = lead(c.c), k = c.c[a], share = c.n ? k / c.n : 0; if ((c.n < Q.min && !(c.n === 2 && share === 1)) || (share < 0.5 && !(c.n >= 8 && share >= 0.42))) continue;
       const usual = st.base[a] / sumBase, f = floor(k, c.n);
       if (id === 'opener') { const one = c.n === 1; if (!one && share < 0.6) continue; add(id, one ? `You opened by ${ING[a]}.` : k === c.n ? Q.now(DO[a], a) : `You like to open by ${ING[a]}.`, one ? 'It will be ready for that.' : of(k, c.n), share, c.n, a, one ? 0.2 : 0.35 + 0.5 * f); continue; }
       if (f < usual * 0.9 && share < usual + 0.15) continue; // nothing special about this moment
       if (a === A.IDLE && share < 0.6) continue;
-      add(id, Q.now(DO[a], a), of(k, c.n) + (usual < 0.1 && share > 0.6 && c.n >= 5 ? ' You rarely do it otherwise.' : ''), share, c.n, a, Q.w * (f * 0.75 + 0.25 * Math.max(0, share - usual)) * Math.min(1, 0.6 + c.n / 15));
+      add(id, Q.now(DO[a], a), of(k, c.n) + (usual < 0.1 && share > 0.6 && c.n >= 5 ? ' You rarely do it otherwise.' : ''), share, c.n, a, Q.w * (f * 0.75 + 0.25 * Math.max(0, share - usual)) * (c.n < 3 ? 0.45 : Math.min(1, 0.6 + c.n / 15)));
     }
     // Two-move sequences
     let bk = 0, bs = 0; for (const key of Object.keys(st.pairs)) { const p = (key / 16) | 0, a = key % 16, k = st.pairs[key], n = st.after[p], s = (floor(k, n) - 0.5 * st.moves[a] / Math.max(1, st.nMoves)) * Math.min(1, k / 8); if (k >= 4 && k / n >= 0.45 && s > bs) { bs = s; bk = +key; } }
@@ -265,7 +304,7 @@
       const n = st.dist.length; if (m.k / n > 0.6) add('distance', m.B[2], `${m.k} of ${n} began there.`, m.k / n, n, A.CUT, (m.B[0] >= 117 ? 0.6 : 0.35) * floor(m.k, n));
     }
     const sec = st.frames / 60, gs = st.guard / Math.max(1, st.frames), jumps = st.moves[A.JUMP] + st.moves[A.JUMP_F] + st.moves[A.JUMP_B], js = jumps / Math.max(1, st.nMoves);
-    if (sec > 12) {
+    if (sec > 8) {
       if (gs < 0.05) add('guard', gs < 0.004 ? 'You never guard.' : 'You hardly ever guard.', gs < 0.004 ? `${Math.round(sec)} seconds, and not once worth counting.` : `${Math.max(1, Math.round(gs * 100))}% of your time.`, 1 - gs, Math.round(sec), A.GUARD, 0.42);
       else if (gs > 0.3) add('guard', 'You hide behind your guard.', `${pct(gs)} of your time. A heavy goes through it.`, gs, Math.round(sec), A.GUARD, 0.45 + 0.5 * gs);
       const atk = st.moves[A.CUT] + st.moves[A.HEAVY];

@@ -34,6 +34,11 @@ async function main() {
   for (let k = 0; k <= 60 && want.size < 27; k++) want.add(near(40 * Math.pow(last.bouts / 40, k / 26 % 1)));
   for (let k = 1; k <= 17; k++) want.add(near(last.bouts * k / 17));
   const over = process.argv[5] ? process.argv[5].split(',').map(near) : null; if (over) over.forEach((i) => want.add(i));
+  // the white belt: an early snapshot that wins about one bout in four against the panel
+  const early = all.map((s, i) => i).filter((i) => all[i].bouts > 0 && all[i].bouts < 900), pre = [];
+  early.forEach((i) => DD.BOTS.forEach((b) => pre.push({ a: path.join(run, all[i].file), b, n: 20, seed: 9e6 + pre.length * 7919 })));
+  const pw = early.map(() => 0); (await runJobs(pre, W)).forEach((m, k) => (pw[(k / NB) | 0] += (m.win + (m.n - m.win - m.loss) / 2) / m.n / NB));
+  let wh = 0; pw.forEach((v, k) => { if (Math.abs(v - 0.25) < Math.abs(pw[wh] - 0.25)) wh = k; }); if (early.length) want.add(early[wh]);
   const S = [...want].sort((a, b) => a - b).map((i) => all[i]); S.forEach((s) => (s.path = path.join(run, s.file)));
   const jobs = [], tag = [], n1 = Math.round(30 * scale), n2 = Math.round(16 * scale);
   S.forEach((s, i) => DD.BOTS.forEach((b) => { jobs.push({ a: s.path, b, n: n1, seed: 1 + jobs.length * 7919 }); tag.push([i, -1]); }));
@@ -45,7 +50,7 @@ async function main() {
   // Belts. Black = strongest late snapshot; the others step up evenly in Elo + panel strength from the first real fighter.
   const lg = (w) => 400 * Math.log10((w + 0.02) / (1.02 - w)); S.forEach((s) => (s.str = 0.5 * s.elo + 0.5 * lg(s.win)));
   let bi = S.length - 1; S.forEach((s, i) => { if (s.str > S[bi].str) bi = i; });
-  let wi = S.findIndex((s, i) => i > 0 && s.win >= 0.1); if (wi < 0 || wi >= bi) wi = 1;
+  let wi = S.indexOf(all[early[wh]]); if (wi < 0 || wi >= bi) wi = 1;
   const ids = ['white', 'yellow', 'green', 'blue', 'brown', 'black'], pick = [wi];
   for (let k = 1; k < 5; k++) { const target = S[wi].str + (S[bi].str - S[wi].str) * k / 5; let m = -1; for (let i = pick[k - 1] + 1; i <= bi - (5 - k); i++) if (m < 0 || Math.abs(S[i].str - target) < Math.abs(S[m].str - target)) m = i; pick.push(m < 0 ? pick[k - 1] + 1 : m); }
   pick.push(bi);

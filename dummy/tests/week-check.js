@@ -16,7 +16,7 @@ fs.mkdirSync(out, { recursive: true });
   const click = (id) => page.click('#' + id, { timeout: 8000 });
   await shot('title');
   if (days === 7) { await click('btn-how'); await shot('how'); await page.click('#s-how [data-back]'); await click('btn-archive'); await page.waitForTimeout(2600); await shot('archive'); await page.click('#s-archive [data-back]'); await click('btn-spar'); await shot('spar'); await page.click('#s-spar [data-back]'); }
-  await click('btn-start'); await shot('course'); await page.click('#courses button:nth-child(2)'); await page.waitForTimeout(500);
+  await click('btn-start'); await shot('course'); await page.click('#courses button:nth-child(' + (process.argv[6] || 1) + ')'); await page.waitForTimeout(500);
   await page.evaluate((s) => { // a player with habits: walks in, cuts, jumps back when hit; and shorter nights
     let hold = 0, act = 0; DD.app.input.next = (sim) => { const p = sim.f[0], q = sim.f[1], d = Math.abs(p.x - q.x), A = DD.A; if (hold-- > 0) return act; const r = Math.random(); act = p.lastDmgAge < 34 && r < 0.8 ? A.JUMP_B : d > 230 ? (r < 0.4 ? A.DASH_F : A.FWD) : d > 118 ? A.FWD : r < 0.62 ? A.CUT : r < 0.8 ? A.GUARD : r < 0.9 ? A.HEAVY : A.BACK; hold = 5 + ((Math.random() * 8) | 0); return act; };
     const N = DD.Night; DD.Night = function (o) { return new N(Object.assign(o, { seconds: s })); };

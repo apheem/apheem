@@ -26,15 +26,22 @@
     d.g0 = [.72, .5, .3, .14].map((k) => blend(d.wall, d.night ? '#5fb3b0' : INK, k * (d.night ? .8 : 1))); d.g1 = [.8, .56, .34, .16].map((k) => blend(d.wall, STRAW, k)); d.rack = blend(d.wall, INK, d.night ? .1 : .34);
   }
   const WF = 0.82, EYE = 150, WY = EYE * (1 - WF); // back wall scale, eye height, wall foot in world units
-  const TX0 = -190, TW = 1280, TH = 760, TS = 1.6; // backdrop texture extent and pixels per unit
   const WINX = 450, WINY = 186, WINR = 138;
+  // Backdrop layouts: texture extent (x, w, h) and pixels per unit; window height and size; the main beam; banner posts.
+  const LAY = {
+    wide: { x: -190, w: 1280, h: 760, s: 1.6, wy: 186, wk: 1, beam: 398, ban: [[-34, 0], [230, 1], [670, 1], [934, 0]] },
+    tall: { x: -190, w: 1280, h: 1540, s: 1.15, wy: 286, wk: 1.55, beam: 578, ban: [[-34, 0], [184, 1], [716, 1], [934, 0]] },
+    dark: { x: -400, w: 1700, h: 760, s: 1.35, wy: 186, wk: 1, beam: 398, ban: [[934, 0]] }, // night on a wide canvas, with text at both sides
+    title: { x: -400, w: 1700, h: 900, s: 1.3, wy: 122, wk: 1, beam: 0, ban: [] }, // a moon gate in a bare wall
+  };
 
   function star(g, x, y, n, r0, r1, rot) {
     g.beginPath();
     for (let i = 0; i < n * 2; i++) { const a = rot + i * PI / n, r = i & 1 ? r0 : r1; g[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); }
     g.closePath();
   }
-  function paintWall(cv, d) {
+  function paintWall(cv, d, L) {
+    const TX0 = L.x, TW = L.w, TH = L.h, TS = L.s, B = L.beam, bare = !B, WYY = L.wy;
     cv.width = TW * TS; cv.height = TH * TS;
     const g = cv.getContext('2d');
     seed = 11;
@@ -42,18 +49,19 @@
     g.fillStyle = d.wall; g.fillRect(TX0, 0, TW, TH);
     // light falling off the window in flat steps, then a halftone
     if (d.night) {
-      g.fillStyle = '#134751'; g.beginPath(); g.arc(WINX, WINY, 330, 0, TAU); g.fill();
-      g.fillStyle = '#18555f'; g.beginPath(); g.arc(WINX, WINY, 232, 0, TAU); g.fill();
+      g.fillStyle = '#134751'; g.beginPath(); g.arc(WINX, WYY, 330 * L.wk, 0, TAU); g.fill();
+      g.fillStyle = '#18555f'; g.beginPath(); g.arc(WINX, WYY, 232 * L.wk, 0, TAU); g.fill();
     }
     g.fillStyle = d.dot; g.beginPath();
     for (let j = 0; j * 9 < TH; j++) for (let i = 0; i * 9 < TW; i++) {
-      const x = TX0 + i * 9 + (j & 1 ? 4.5 : 0), y = j * 9, q = Math.hypot(x - WINX, (y - WINY) * 1.05);
+      const x = TX0 + i * 9 + (j & 1 ? 4.5 : 0), y = j * 9, q = Math.hypot(x - WINX, (y - WYY) * 1.05) / L.wk;
+      if (bare) continue;
       const r = clamp((q - 190) / 330, 0, 1) * 5.4 * (d.night ? .8 : 1);
       if (r > .5) { g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); }
     }
     g.fill();
     // the round window
-    g.save();
+    g.save(); g.translate(WINX, WYY); g.scale(L.wk, L.wk); g.translate(-WINX, -WINY); g.save();
     g.fillStyle = INK; g.beginPath(); g.arc(WINX, WINY, WINR + 13, 0, TAU); g.fill();
     g.fillStyle = d.night ? '#0a2830' : BONE; g.beginPath(); g.arc(WINX, WINY, WINR + 5, 0, TAU); g.fill();
     g.fillStyle = INK; g.beginPath(); g.arc(WINX, WINY, WINR + 1, 0, TAU); g.fill();
@@ -74,16 +82,20 @@
     for (const k of [-.36, .36]) { const h = Math.sqrt(1 - k * k) * WINR; g.moveTo(WINX + k * WINR, WINY - h); g.lineTo(WINX + k * WINR, WINY + h); }
     { const k = -.52, h = Math.sqrt(1 - k * k) * WINR; g.moveTo(WINX - h, WINY + k * WINR); g.lineTo(WINX + h, WINY + k * WINR); }
     g.stroke();
-    // pillars, beams
-    g.fillStyle = INK;
-    for (const x of [-150, 118, 756, 1024]) { g.fillRect(x, 0, 26, TH); }
-    g.fillRect(TX0, 398, TW, 24); g.fillRect(TX0, 500, TW, 300);
-    g.fillStyle = d.night ? '#1d5a63' : d.dot;
-    for (const x of [-150, 118, 756, 1024]) g.fillRect(x + (x < 450 ? 23 : 0), 0, 3, 398);
-    for (let i = 0; i < 16; i++) { g.fillStyle = d.night ? '#0a2830' : d.shade; g.fillRect(TX0 + 24 + i * 84, 430, 16, 62); }
+    g.restore();
+    // pillars, beams, and on tall canvases a high row of paper windows
+    const posts = [-314, -150, 118, 756, 1024, 1188];
+    if (!bare) {
+      if (TH > 1000) for (let i = 0; i < 9; i++) { const x = -190 + i * 160 - 5, y = B + 176; g.fillStyle = INK; g.fillRect(x, y, 106, 150); g.fillStyle = d.sky; for (let q = 0; q < 6; q++) g.fillRect(x + 7 + (q % 2) * 48, y + 7 + (q / 2 | 0) * 47, 44, 42); }
+      g.fillStyle = INK;
+      for (const x of posts) g.fillRect(x, 0, 26, TH);
+      g.fillRect(TX0, B, TW, 24); g.fillRect(TX0, B + 102, TW, 12); g.fillRect(TX0, B + 392, TW, 26); g.fillRect(TX0, B + 700, TW, 26);
+      g.fillStyle = d.night ? '#1d5a63' : d.dot; for (const x of posts) g.fillRect(x + (x < 450 ? 23 : 0), 0, 3, TH);
+      for (let i = 0; i < 21; i++) { g.fillStyle = d.night ? '#0a2830' : d.shade; g.fillRect(TX0 + 24 + i * 84, B + 32, 16, 62); }
+    }
     // sword racks between the pillars
     const wood = d.night ? '#2b6f76' : d.rack, dark = INK;
-    for (const [rx, n] of [[-104, 3], [170, 4], [610, 4], [800, 4]]) {
+    for (const [rx, n] of bare ? [] : TH > 1000 ? [[-104, 3], [800, 4]] : TX0 < -300 ? [[610, 4], [800, 4]] : [[-104, 3], [170, 4], [610, 4], [800, 4]]) {
       const w = rx === 170 || rx === 610 ? 118 : 200;
       g.fillStyle = dark; g.fillRect(rx + 8, 34, 8, 122); g.fillRect(rx + w - 16, 34, 8, 122);
       for (let i = 0; i < n; i++) {
@@ -95,7 +107,9 @@
       }
     }
     // skirting board
-    g.fillStyle = INK; g.fillRect(TX0, 0, TW, 15); g.fillStyle = d.night ? '#1d5a63' : d.shade; g.fillRect(TX0, 15, TW, 4);
+    const gate = bare ? Math.sqrt((WINR + 13) ** 2 - WYY * WYY) : 0;
+    for (const [x0, x1] of bare ? [[TX0, WINX - gate], [WINX + gate, TX0 + TW]] : [[TX0, TX0 + TW]]) { g.fillStyle = INK; g.fillRect(x0, 0, x1 - x0, 15); g.fillStyle = d.night ? '#1d5a63' : d.shade; g.fillRect(x0, 15, x1 - x0, 4); }
+    if (bare) return;
     // ink that missed: tiny flecks of paper showing through
     g.fillStyle = d.night ? 'rgba(120,190,190,.10)' : 'rgba(243,230,207,.20)'; g.beginPath();
     for (let i = 0; i < 900; i++) { const x = TX0 + srnd() * TW, y = srnd() * TH, r = .3 + srnd() * srnd() * 1.6; g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); }
@@ -139,7 +153,7 @@
     ko1: P({ h: [-10, 42], l: -.55, d: -.6, m: [-14, 80], s: 2.2, o: [18, 86], f: [14, 8], b: [-24, 0] }),
     knees: P({ h: [-2, 24], l: .06, d: .55, m: [14, 26], s: -.7, o: [-12, 24], f: [-26, 1], b: [-32, 1] }),
     down: P({ h: [2, 9], l: 1.5, d: .1, m: [62, 5], s: -.05, o: [24, 3], f: [-46, 1], b: [-42, 1] }),
-    title: P({ h: [0, 50], l: 0, d: 0, m: [35, 53], s: -1.13, o: [-37, 60], f: [11, 0], b: [-11, 0] }),
+    title: P({ h: [0, 56], l: 0, d: 0, m: [36, 58], s: -1.2, o: [-38, 62], f: [11, 0], b: [-11, 0] }),
   };
   const mix = (o, a, b, t) => { for (let i = 0; i < N; i++) o[i] = a[i] + (b[i] - a[i]) * t; };
   function keys(o, t, k) { // k = [t0, pose0, t1, pose1, ...]
@@ -179,7 +193,7 @@
     ik(J, J_BS, J_BE, J_BH, lerp(c[OX], gx, k), lerp(c[OY], gy, k), L_ARM, -1);
     const h1 = front ? 7 : -2, h2 = front ? -7 : 3;
     J[J_FL] = J[0] + h1; J[J_FL + 1] = J[1] - 2; J[J_BL] = J[0] + h2; J[J_BL + 1] = J[1] - 2;
-    ik(J, J_FL, J_FK, J_FA, c[FX], c[FY] + 4, L_LEG, front ? .5 : .82); ik(J, J_BL, J_BK, J_BA, c[BX], c[BY] + 4, L_LEG, front ? -.5 : .55);
+    ik(J, J_FL, J_FK, J_FA, c[FX], c[FY] + 4, L_LEG, front ? .3 : .82); ik(J, J_BL, J_BK, J_BA, c[BX], c[BY] + 4, L_LEG, front ? -.3 : .55);
     J[J_SA] = sa; J[J_LEAN] = c[LN]; J[J_HA] = ha;
   }
 
@@ -241,8 +255,8 @@
     const c = Math.cos(-a), s = Math.sin(-a), X = (u, v) => x + c * u - s * v, Y = (u, v) => y + s * u + c * v;
     g.strokeStyle = '#fbd59a'; g.lineWidth = 2.4; g.beginPath(); g.arc(x, y, 9.4, PI * .55 - a, PI * .95 - a); g.stroke();
     g.strokeStyle = INK; g.lineWidth = 5; g.lineCap = 'butt'; g.beginPath(); // the painted eye-slit
-    if (front) { g.moveTo(X(-9, 1), Y(-9, 1)); g.lineTo(X(9, 1), Y(9, 1)); } else { g.moveTo(X(0, 1.5), Y(0, 1.5)); g.lineTo(X(12.6, 1.5), Y(12.6, 1.5)); }
-    g.stroke(); g.fillStyle = BONE; g.beginPath(); dot(g, X(front ? 0 : 7.5, front ? 1 : 1.5), Y(front ? 0 : 7.5, front ? 1 : 1.5), 1.7); g.fill(); g.lineCap = 'round';
+    const l = front || 0, e0 = lerp(0, -9, l), e1 = lerp(12.6, 9, l), ep = lerp(7.5, 0, l); g.moveTo(X(e0, 1.4), Y(e0, 1.4)); g.lineTo(X(e1, 1.4), Y(e1, 1.4));
+    g.stroke(); g.fillStyle = BONE; g.beginPath(); dot(g, X(ep, 1.4), Y(ep, 1.4), 1.7); g.fill(); g.lineCap = 'round';
     if (dmg > .25) { g.strokeStyle = '#4b2a14'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(-3, 12), Y(-3, 12)); g.lineTo(X(-1, 7), Y(-1, 7)); g.lineTo(X(-5, 4), Y(-5, 4)); if (dmg > .6) g.lineTo(X(-2, -3), Y(-2, -3)); g.stroke(); }
   }
   function woodTorso(g, J, dmg, ax, ay, bx, by) {
@@ -260,7 +274,7 @@
     }
   }
   function drawDummy(g, a, J) {
-    const f = a.front, d = a.dmg;
+    const f = a.front, d = f ? a.dmg * .4 : a.dmg;
     if (f) { g.fillStyle = INK; g.fillRect(-7, -3, 14, 122); g.fillStyle = '#7b4a24'; g.fillRect(-4, 0, 8, 116); g.beginPath(); limb(g, -30, 81, 30, 81, 4.5, 4.5); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); g.fill(); }
     const bk = !f;
     wood(g, J[J_BS], J[J_BS + 1], J[J_BE], J[J_BE + 1], 5, 4.6, 1.1, 1, bk); wood(g, J[J_BE], J[J_BE + 1], J[J_BH], J[J_BH + 1], 4.8, 3.4, 1, 0, bk);
@@ -272,7 +286,7 @@
     if (f) { wood(g, J[J_FL], J[J_FL + 1], J[J_FK], J[J_FK + 1], 6.6, 5.6, 1.5, 1); wood(g, J[J_FK], J[J_FK + 1], J[J_FA], J[J_FA + 1] - 1, 6, 2.4, .5, 0); ball(g, J[J_FK], J[J_FK + 1], 5.2); }
     woodTorso(g, J, d, lerp(J[0], J[2], .18), lerp(J[1], J[3], .18), lerp(J[0], J[2], .8), lerp(J[1], J[3], .8));
     g.strokeStyle = INK; g.lineWidth = 8; g.beginPath(); g.moveTo(J[2], J[3]); g.lineTo(J[4], J[5]); g.stroke(); g.strokeStyle = WDK; g.lineWidth = 4.6; g.stroke();
-    woodHead(g, J[4], J[5], J[J_HA], d, f);
+    woodHead(g, J[4], J[5], J[J_HA], d, f ? a.look : 0);
     if (!f) { wood(g, J[J_FL], J[J_FL + 1], J[J_FK], J[J_FK + 1], 6.8, 5.8, 1.5, 1); wood(g, J[J_FK], J[J_FK + 1], J[J_FA], J[J_FA + 1] - 1, 6.2, 2.4, .6, 1); ball(g, J[J_FK], J[J_FK + 1], 5.3); }
     if (!a.noSword) drawSword(g, J[J_FH], J[J_FH + 1], J[J_SA], 'dummy');
     tuft(g, J[J_FS], J[J_FS + 1], PI * .75, 5, 14);
@@ -374,15 +388,19 @@
       this.W = Math.max(50, w); this.H = Math.max(50, h); this.dpr = Math.min(2, dpr || 1);
       const pw = Math.round(this.W * this.dpr), ph = Math.round(this.H * this.dpr);
       if (this.cv.width !== pw || this.cv.height !== ph) { this.cv.width = pw; this.cv.height = ph; }
-      this.cut = true;
+      if (this.pal && this.L) this.layout(); this.cut = true;
     }
     setScene(name, o) {
       this.scene = name; this.day = clamp(Math.round((o && o.day) || this.day || 1), 1, 7);
-      this.focus = (o && o.focus) ?? .5; // title only: where across the screen the dummy stands
       this.pal = name === 'night' ? NIGHT : DAYS[this.day];
-      const key = name === 'night' ? 'n' : 'd' + this.day;
-      if (key !== this.wallKey) { paintWall(this.wall, this.pal); this.wallKey = key; }
+      this.layout();
       this.clear(); this.sim = undefined; this.cut = true;
+    }
+    layout() { // which backdrop suits this scene and canvas shape
+      const asp = this.W / this.H; this.port = asp < 1.02;
+      this.side = this.scene === 'night' && this.W >= 700 && asp > 1.5; this.sl = Math.min(330, this.W * .29); this.sr = Math.min(290, this.W * .25); // the page keeps text at the left and slips of paper at the right
+      const k = this.scene === 'title' ? 'title' : this.side ? 'dark' : asp < 1.3 ? 'tall' : 'wide', key = (this.scene === 'night' ? 'n' : 'd' + this.day) + k;
+      this.L = LAY[k]; if (key !== this.wallKey) { paintWall(this.wall, this.pal, this.L); this.wallKey = key; }
     }
     clear() { this.parts.length = this.bits.length = this.fx.length = this.decals.length = 0; this.ko = -1; this.tone = 0; this.shake = 0; this.punch = 0; this.fl = null; }
     setCast(k0, k1) { this.a[0].kind = k0; this.a[1].kind = k1; for (const a of this.a) for (const c of a.sash) c.init = false; }
@@ -557,20 +575,28 @@
 
     // -------------------------------------------------------------- camera
     camera(sim, dt) {
-      const c = this.cam, asp = this.W / this.H, wideMax = 940; let tx = 450, tw = 640, ty = 0;
+      const c = this.cam, asp = this.W / this.H, wideMax = 940; let tx = 450, tw = 640, ff = .8;
       if (sim) {
         const p = this.a[0], q = this.a[1], d = Math.abs(p.x - q.x), top = Math.max(p.y, q.y) + 150;
         tx = (p.x + q.x) / 2; tw = Math.max(d + 230, top / .8 * asp * .98);
         tw = clamp(tw, 480, wideMax);
         if (this.ko >= 0 && sim.done) { tx = lerp(tx, this.a[this.ko].x, .55); tw = Math.max(430, Math.min(tw, 470)); }
-      } else if (this.scene === 'title') { tw = clamp(300 * asp, 330, 640); tx = 450 - (this.focus - .5) * tw; tx += Math.sin(this.t * .23) * 6; tw += Math.sin(this.t * .31) * 8; } else { tw = clamp(420 * asp, 480, 860); tx = 450 + Math.sin(this.t * .13) * 24; }
+        if (this.side) { const free = this.W - this.sl - this.sr - 20; tw = clamp(d + 150, 400, 700) * this.W / free; tw = Math.min(1180, Math.max(tw, top / .8 * asp)); tx = clamp((p.x + q.x) / 2, 230, 670) - (this.sl - this.sr) / 2 * tw / this.W; }
+      } else {
+        const sway = Math.sin(this.t * .23) * 4;
+        if (this.scene === 'title') { if (this.port) { ff = .68; tw = Math.max(330, 249 / .3 * asp); tx = 450; } else { tw = 490; tx = 450 - .24 * tw; } }
+        else if (this.scene === 'day') { if (this.port) { ff = .375; tw = Math.max(300, 158 / .375 * asp); tx = 450; } else { tw = clamp(265 * asp, 420, 600); tx = 450 - .24 * tw; } }
+        else { tw = clamp(420 * asp, 480, 860); tx = 450; }
+        tx += sway; tw += Math.sin(this.t * .31) * 5;
+      }
       if (this.cut) { c.x = tx; c.w = tw; this.cut = false; }
       const slow = this.ko >= 0;
-      c.w += (tw - c.w) * (1 - Math.exp(-(slow ? 1.5 : tw > c.w ? 6.5 : 2.4) * dt)); c.x += (tx - c.x) * (1 - Math.exp(-(slow ? 2 : 6) * dt));
+      c.w += (tw - c.w) * (1 - Math.exp(-(slow ? 1.5 : tw > c.w ? 10 : 2.2) * dt)); c.x += (tx - c.x) * (1 - Math.exp(-(slow ? 2 : 6) * dt));
       this.punch *= Math.exp(-7 * dt); this.shake *= Math.exp(-9 * dt); if (this.shake < .1) this.shake = 0;
       const w = c.w * (1 - .075 * this.punch);
-      c.x = clamp(c.x, w / 2 - 34, 934 - w / 2); if (w > 968) c.x = 450;
-      this.sc = this.W / w; this.fy = this.H * .8; this.vw = w;
+      if (this.side) { const m = w / 2 / WF; c.x = clamp(c.x, this.L.x + m, this.L.x + this.L.w - m); } else if (sim) { c.x = clamp(c.x, w / 2 - 34, 934 - w / 2); if (w > 968) c.x = 450; }
+      c.y += ((sim ? clamp((Math.max(this.a[0].y, this.a[1].y) - 20) / 90, 0, 1) : 0) - c.y) * (1 - Math.exp(-9 * dt));
+      this.sc = this.W / w; this.fy = this.H * (ff + .07 * c.y); this.vw = w;
     }
 
     // -------------------------------------------------------------- draw one frame
@@ -583,58 +609,64 @@
         this.frame = sim.frame; this.ko = -1;
         for (let i = 0; i < 2; i++) { this.animate(this.a[i], sim.f[i], sim.f[1 - i], dt, sim.done ? 1 : alpha, sim); if (sim.f[i].st === S.KO) this.ko = i; }
       } else {
-        if (this.sim !== null) { this.clear(); this.a[1].reset(null); this.sim = null; this.frame = -1; this.cut = true; if (this.scene === 'title') this.a[1].c.set(PO.title); }
-        if (this.scene === 'title') this.titlePose(this.a[1], dt);
+        if (this.sim !== null) { this.clear(); this.a[1].reset(null); this.sim = null; this.frame = -1; this.cut = true; if (this.scene !== 'night') this.a[1].c.set(PO.title); this.nullT = 0; }
+        if (this.scene !== 'night') this.titlePose(this.a[1], dt);
       }
       this.stepFx(dt); this.camera(sim, dt); this.tone = Math.max(0, this.tone - dt);
       const d = this.dpr, s = this.sc * d, sh = this.shake * d * this.H / 620, ox = this.W * d / 2 + Math.sin(this.t * 91) * sh, oy = this.fy * d + Math.cos(this.t * 77) * sh * .7;
       const cx = this.cam.x, bg = this.tone <= 0; this.ox = ox - cx * s; this.oy = oy; this.S = s;
       g.lineCap = 'round'; g.lineJoin = 'round';
-      if (bg) this.drawHall(g, s, ox, oy, cx); else { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = this.toneBg; g.fillRect(0, 0, this.cv.width, this.cv.height); g.fillStyle = INK; g.fillRect(0, oy, this.cv.width, this.cv.height); }
+      if (bg) this.drawHall(g, s, ox, oy, cx); else { g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = this.toneBg; g.fillRect(0, 0, this.cv.width, this.cv.height); g.fillStyle = this.toneBg === VERM ? BONE : VERM; g.fillRect(0, oy, this.cv.width, this.cv.height); }
       g.setTransform(s, 0, 0, -s, this.ox, oy);
-      const show0 = !!sim, show1 = !!sim || this.scene === 'title';
+      const show0 = !!sim, show1 = !!sim || this.scene !== 'night';
       if (bg) this.drawDecals(g);
       if (bg) { if (show0) this.shadow(g, this.a[0], s, oy); if (show1) this.shadow(g, this.a[1], s, oy); this.partShadows(g, s, oy); }
       g.setTransform(s, 0, 0, -s, this.ox, oy);
       for (const p of this.parts) if (bg) this.drawPart(g, p, false); else { g.fillStyle = INK; this.drawPart(g, p, true); }
+      if (!bg) this.drawFx(g);
       // the one who is striking goes in front
       const first = show0 && show1 && this.rank(sim.f[0]) > this.rank(sim.f[1]) ? 1 : 0;
       for (let k = 0; k < 2; k++) { const i = k ? 1 - first : first; if (i ? show1 : show0) this.drawFighter(g, this.a[i], s, oy, bg); }
       for (let i = 0; i < 2; i++) if ((i ? show1 : show0) && sim) this.drawSmear(g, this.a[i], sim.f[i], s, oy);
       g.setTransform(s, 0, 0, -s, this.ox, oy);
-      this.drawFx(g); if (bg) this.ambient(g, s, cx, dt);
+      if (bg) { this.drawFx(g); this.ambient(g, s, cx, dt); }
       if (this.fl) { this.fl.t -= dt; if (this.fl.t <= 0) this.fl = null; else { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = clamp(this.fl.t / this.fl.d, 0, 1); g.fillStyle = this.fl.color; g.fillRect(0, 0, this.cv.width, this.cv.height); g.globalAlpha = 1; } }
     }
     rank(f) { return f.st === S.CUT || f.st === S.HEAVY || f.st === S.AIRCUT ? 2 : f.st === S.STUN || f.st === S.KO ? 0 : 1; }
     titlePose(a, dt) {
-      a.clock += dt; a.front = true; a.x = 450; a.y = 0; a.faceS = 1; const G = a.g; G.set(PO.title); const b = Math.sin(a.clock * 1.4);
+      a.clock += dt; a.front = true; this.nullT += dt;
+      a.look = this.scene === 'title' ? 1 : this.day < 4 ? .0 : smooth((this.nullT - 1.6) / 4.5); // from day 4 on, it looks back
+      a.x = 450; a.y = 0; a.faceS = 1; const G = a.g; G.set(PO.title); const b = Math.sin(a.clock * 1.4);
       G[HD] = b * .1 + (Math.sin(a.clock * .37) > .82 ? .28 : 0); G[LN] = Math.sin(a.clock * .9) * .02; G[OX] += Math.sin(a.clock * 1.4 + 1) * 2.2; G[MX] += b * 1.2; G[SA] += b * .03;
       for (let i = 0; i < N; i++) a.c[i] += (G[i] - a.c[i]) * (1 - Math.exp(-7 * dt)); solve(a.J, a.c, true);
     }
 
     drawHall(g, s, ox, oy, cx) {
-      const d = this.pal, W = this.cv.width, H = this.cv.height, ws = s * WF, wx = ox - cx * ws, wy = oy - WY * s;
+      const d = this.pal, W = this.cv.width, H = this.cv.height, ws = s * WF, L = this.L, TX0 = L.x, TW = L.w, TH = L.h, TS = L.s, title = this.scene === 'title';
+      // on the title the window sits just past the dummy, whatever the parallax says
+      const wx = title ? ox + (450 + (this.port ? 0 : 61) - cx) * s - WINX * ws : ox - cx * ws, wy = oy - WY * s;
       // wall
-      const k = TS / ws; let sx = (0 - wx) / ws - TX0, sw = W / ws, sy = TH - wy / ws, sH = wy / ws;
-      let dy = 0; if (sy < 0) { dy = -sy * ws; sH += sy; sy = 0; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = INK; g.fillRect(0, 0, W, dy + 1); }
+      let sx = (0 - wx) / ws - TX0, sw = W / ws, sy = TH - wy / ws, sH = wy / ws;
+      let dy = 0; if (sy < 0) { dy = -sy * ws; sH += sy; sy = 0; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = d.wall; g.fillRect(0, 0, W, dy + 1); }
       let dx = 0, dw = W; if (sx < 0) { dx = -sx * ws; sw += sx; sx = 0; } if (sx + sw > TW) { sw = TW - sx; } dw = sw * ws;
       g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.wall, sx * TS, sy * TS, sw * TS, sH * TS, dx, dy, dw, sH * ws);
-      g.setTransform(ws, 0, 0, -ws, wx, wy); this.weather(g); this.banners(g);
+      g.setTransform(ws * L.wk, 0, 0, -ws * L.wk, wx + WINX * ws * (1 - L.wk), wy - (L.wy - WINY * L.wk) * ws); this.weather(g);
+      g.setTransform(ws, 0, 0, -ws, wx, wy); this.banners(g);
       if (d.night) this.lantern(g);
       // floor, in true perspective from the wall's foot to the bottom of the screen
       g.setTransform(s, 0, 0, -s, ox - cx * s, oy);
       const yb = -(H - oy) / s - 12, f1 = 1 - yb / EYE, x0 = cx - this.vw, x1 = cx + this.vw;
       g.fillStyle = d.fa; g.fillRect(x0, yb, x1 - x0, WY - yb);
       g.fillStyle = d.fb; g.beginPath();
-      for (let i = -6; i < 24; i += 2) { const a = i * 60 - 30, b = a + 60; g.moveTo(cx + (a - cx) * WF, WY); g.lineTo(cx + (b - cx) * WF, WY); g.lineTo(cx + (b - cx) * f1, yb); g.lineTo(cx + (a - cx) * f1, yb); }
+      for (let i = -14; i < 32; i += 2) { const a = i * 60 - 30, b = a + 60; g.moveTo(cx + (a - cx) * WF, WY); g.lineTo(cx + (b - cx) * WF, WY); g.lineTo(cx + (b - cx) * f1, yb); g.lineTo(cx + (a - cx) * f1, yb); }
       g.fill();
       // the window's light lying on the boards
-      g.fillStyle = d.pool; g.beginPath(); const pr = d.night ? 250 : 150, pc = d.night ? 1.06 : 1.04, ph = d.night ? .2 : .15;
-      for (let i = 0; i < 36; i++) { const a = i / 36 * TAU, f = pc + Math.sin(a) * ph, X = cx + (450 + Math.cos(a) * pr - cx) * f; g[i ? 'lineTo' : 'moveTo'](X, EYE * (1 - f)); } g.fill();
+      g.fillStyle = d.pool; g.beginPath(); const pr = d.night ? 250 : title ? 100 : 150, px = title && !this.port ? 484 : 450, pc = d.night ? 1.06 : 1.04, ph = d.night ? .2 : .15;
+      for (let i = 0; i < 36; i++) { const a = i / 36 * TAU, f = pc + Math.sin(a) * ph, X = cx + (px + Math.cos(a) * pr - cx) * f; g[i ? 'lineTo' : 'moveTo'](X, EYE * (1 - f)); } g.fill();
       if (d.night) { g.fillStyle = '#d89245'; g.beginPath(); for (let i = 0; i < 30; i++) { const a = i / 30 * TAU, f = 1.05 + Math.sin(a) * .12; g[i ? 'lineTo' : 'moveTo'](cx + (450 + Math.cos(a) * 150 - cx) * f, EYE * (1 - f)); } g.fill(); }
-      else { g.strokeStyle = d.fb; g.lineWidth = 5; g.beginPath(); for (const q of [-54, 54]) { const h = Math.sqrt(1 - (q / 150) * (q / 150)) * .15; g.moveTo(cx + (450 + q - cx) * (1.04 - h), EYE * (h - .04)); g.lineTo(cx + (450 + q - cx) * (1.04 + h), EYE * (-h - .04)); } g.stroke(); }
+      else if (!title) { g.strokeStyle = d.fb; g.lineWidth = 5; g.beginPath(); for (const q of [-54, 54]) { const h = Math.sqrt(1 - (q / 150) * (q / 150)) * .15; g.moveTo(cx + (450 + q - cx) * (1.04 - h), EYE * (h - .04)); g.lineTo(cx + (450 + q - cx) * (1.04 + h), EYE * (-h - .04)); } g.stroke(); }
       g.strokeStyle = d.line; g.lineWidth = 1.1; g.beginPath();
-      for (let i = -6; i < 24; i++) { const a = i * 60 - 30; g.moveTo(cx + (a - cx) * WF, WY); g.lineTo(cx + (a - cx) * f1, yb); const f = .86 + ((i * 37 + 400) % 11) * .06, X = cx + (a - cx) * f; g.moveTo(X, EYE * (1 - f)); g.lineTo(X + 60 * f, EYE * (1 - f)); }
+      for (let i = -14; i < 32; i++) { const a = i * 60 - 30; g.moveTo(cx + (a - cx) * WF, WY); g.lineTo(cx + (a - cx) * f1, yb); const f = .86 + ((i * 37 + 700) % 11) * .06, X = cx + (a - cx) * f; g.moveTo(X, EYE * (1 - f)); g.lineTo(X + 60 * f, EYE * (1 - f)); }
       g.stroke();
     }
     weather(g) { // seen through the window
@@ -645,9 +677,10 @@
       if (snow) g.fill(); else g.stroke();
     }
     banners(g) {
-      const d = this.pal, t = this.t, amp = d.fx === 'leaves' || d.fx === 'storm' ? 9 : 3.4, list = [[-34, 0], [230, 1], [670, 1], [934, 0]];
-      for (let b = 0; b < 4; b++) {
-        const x = list[b][0], main = list[b][1], w = 23, top = 398, len = main ? 176 : 206, n = 7;
+      const d = this.pal, t = this.t, amp = d.fx === 'leaves' || d.fx === 'storm' ? 9 : 3.4, list = this.L.ban;
+      for (let b = 0; b < list.length; b++) {
+        if (d.night && list[b][1]) continue;
+        const x = list[b][0], main = list[b][1], w = 23, top = this.L.beam, len = main ? 176 : 206, n = 7;
         const off = (u) => Math.sin(t * 1.5 + b * 1.3 - u * 2.2) * amp * u * u;
         g.fillStyle = d.night ? '#c9b48c' : BONE; g.beginPath(); for (let i = 0; i <= n; i++) g[i ? 'lineTo' : 'moveTo'](x - w + off(i / n), top - len * i / n); g.lineTo(x + off(1), top - len + 15); for (let i = n; i >= 0; i--) g.lineTo(x + w + off(i / n), top - len * i / n); g.fill();
         g.fillStyle = INK; g.fillRect(x - w - 5, top - 5, w * 2 + 10, 7);
@@ -657,8 +690,8 @@
     }
     lantern(g) {
       const t = this.t, sw = Math.sin(t * .9) * 5, fl = 1 + Math.sin(t * 9) * .012 + Math.sin(t * 23) * .01;
-      for (const x of [206, 694]) {
-        const X = x + sw, y = 292; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x, 400); g.lineTo(X, y + 26); g.stroke();
+      const B = this.L.beam; for (const x of this.side ? [640] : [206, 694]) {
+        const X = x + sw, y = B - 106; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x, B + 2); g.lineTo(X, y + 26); g.stroke();
         g.fillStyle = '#24656a'; g.beginPath(); g.arc(X, y, 74 * fl, 0, TAU); g.fill(); g.fillStyle = '#5b7a5c'; g.beginPath(); g.arc(X, y, 50 * fl, 0, TAU); g.fill();
         g.fillStyle = '#f0a848'; g.beginPath(); g.ellipse(X, y, 23, 27, 0, 0, TAU); g.fill(); g.fillStyle = '#ffdf9a'; g.beginPath(); g.ellipse(X, y - 2, 12, 17, 0, 0, TAU); g.fill();
         g.strokeStyle = '#a85a1e'; g.lineWidth = 1.6; g.beginPath(); for (const q of [-13, 0, 13]) { const h = 23 * Math.sqrt(1 - q * q / 729); g.moveTo(X - h, y + q); g.lineTo(X + h, y + q); } g.stroke();
@@ -681,7 +714,7 @@
       const local = (x, y, f, dx, dy) => g.setTransform(s * f, 0, 0, -s, this.ox + (x + (dx || 0)) * s, oy - (y + (dy || 0)) * s), night = this.pal.night;
       if (bg) for (const q of a.trail) { local(q.x, q.y, q.f); g.fillStyle = (a.kind === 'player' ? this.pal.g0 : this.pal.g1)[Math.min(3, q.t / .24 * 4 | 0)]; g.beginPath(); figPath(g, q.J, a.kind); g.fill(); }
       if (a.broken) return;
-      if (!bg) { local(a.x, a.y, a.faceS); g.fillStyle = INK; a.flat = INK; g.beginPath(); figPath(g, a.J, a.kind); g.fill(); g.beginPath(); if (!a.noSword) swordPath(g, a.J[J_FH], a.J[J_FH + 1], a.J[J_SA]); g.fill(); if (a.kind !== 'dummy') { a.flat = this.toneBg === VERM ? BONE : VERM; ribbon(g, a, a.sash); } a.flat = null; return; }
+      if (!bg) { local(a.x, a.y, a.faceS); g.fillStyle = INK; a.flat = INK; g.beginPath(); figPath(g, a.J, a.kind); g.fill(); g.beginPath(); if (!a.noSword) swordPath(g, a.J[J_FH], a.J[J_FH + 1], a.J[J_SA]); g.fill(); if (a.kind !== 'dummy') { a.flat = this.toneBg === BONE ? VERM : BONE; ribbon(g, a, a.sash); } a.flat = null; return; }
       // light from the round window: a misregistered second printing, just off the edge of the figure
       const lx = clamp((450 - a.x) / 90, -1, 1);
       if (a.kind === 'player') { const r = night ? 2.3 : 1.5; g.fillStyle = this.pal.rim; for (let k = 0; k < (night ? 2 : 1); k++) { local(a.x, a.y, a.faceS, k ? -lx * r * .6 : lx * r, r * (k ? .5 : .9)); g.fillStyle = k ? '#4fa3a6' : this.pal.rim; g.beginPath(); figPath(g, a.J, a.kind); g.fill(); if (k === 0 && night) continue; } }
@@ -763,9 +796,9 @@
       }
     }
     ambient(g, s, cx, dt) {
-      const k = this.pal.fx, t = this.t, w = this.vw, h = this.H / this.sc, y0 = -h * .2;
+      const k = this.pal.fx, t = this.t, w = this.vw; let h = this.H / this.sc; const y0 = -h * .2;
       const n = k === 'leaves' ? 16 : k === 'snow' ? 40 : k === 'rain' || k === 'storm' ? 0 : k === 'embers' ? 26 : 24;
-      if (!n) return; const x0 = cx - w * .6, W = w * 1.2; g.beginPath();
+      if (!n) return; const ti = this.scene === 'title', side = ti && !this.port, x0 = side ? cx + w * .08 : cx - w * .6, W = side ? w * .5 : w * 1.2; if (ti && this.port) h *= .52; g.beginPath();
       if (k === 'leaves') {
         for (let i = 0; i < n; i++) { const a = this.amb[i], x = x0 + (a.x + t * (.16 + a.s * .16)) % 1 * W, y = y0 + (((a.y - t * .07 + Math.sin(t * 1.3 + a.p) * .05) % 1) + 1) % 1 * h, r = 4 + a.s * 5, b = t * (1 + a.s * 2) + a.p, c = Math.cos(b), q = Math.sin(b), f = Math.sin(t * 3 + a.p) * .4 + .6; g.moveTo(x + c * r * 1.5, y + q * r * 1.5); g.quadraticCurveTo(x - q * r * f, y + c * r * f, x - c * r * 1.5, y - q * r * 1.5); g.quadraticCurveTo(x + q * r * f, y - c * r * f, x + c * r * 1.5, y + q * r * 1.5); } g.fillStyle = '#f0b83c'; g.fill(); return;
       }
