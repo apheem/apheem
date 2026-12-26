@@ -51,7 +51,7 @@
     *measure(net, n, seed, self, L, live) {
       const foe = self ? new DD.Pilot(this.old, { eps: 0.02, rand: DD.rng(seed + 1) }) : new DD.GhostPilot(this.ghost, { rand: DD.rng(seed + 1) });
       const a = new Practice(foe, new DD.Pilot(net, { eps: 0.02, rand: DD.rng(seed + 2) }), L || null), r = DD.rng(seed + 3);
-      for (let k = 0; k < n; k++) { a.begin(self ? this.anywhere(r) : undefined); while (!a.tick()) yield; if (live) { this.bouts++; this.win = (a.wins[1] + 1) / (k + 3); this.dealt = a.dealt[1] / (k + 1); this.taken = a.dealt[0] / (k + 1); this.mark(); } }
+      for (let k = 0; k < n; k++) { a.begin(self ? this.anywhere(r) : undefined); while (!a.tick()) yield; if (live) { this.bouts++; this.win = (a.wins[1] + 2) / (k + 5); this.dealt = a.dealt[1] / (k + 1); this.taken = a.dealt[0] / (k + 1); this.mark(); } }
       return { win: a.wins[1] / n, lost: a.wins[0] / n, dealt: +(a.dealt[1] / n).toFixed(2), taken: +(a.dealt[0] / n).toFixed(2), n };
     }
     anywhere(r) { const g = 90 + r() * 330, c = 60 + r() * (780 - g); return r() < 0.5 ? { x0: c, x1: c + g } : { x0: c + g, x1: c }; }

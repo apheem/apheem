@@ -16,7 +16,7 @@ const pc = (x) => (Math.round(x * 100) + '%').padStart(4);
     for (let d = 1; d <= +nights; d++) {
       const rec = new DD.Recorder(), sim = new DD.Sim(), a = make(me, rand), b = new DD.Pilot(net, { temp: +temp, rand }), act = [0, 0]; rec.start(sim);
       while (!sim.done) { if (sim.frame % DD.C.TICK === 0) { act[0] = sim.canAct(0) ? a.act(sim, 0) : DD.idleFor(sim, 0); act[1] = sim.canAct(1) ? b.act(sim, 1) : DD.idleFor(sim, 1); } rec.frame(sim, act[0], act[1]); sim.step(act[0], act[1]); }
-      rec.end(sim); recs.push(rec); const g = DD.Ghost.fit(recs, { prior: DD.GHOST_PRIOR, day: d, budgetMs: 1500 }), r = await night({ net, ghost: g.net || g, day: d, seconds: +secs, seed: d * 7 });
+      rec.end(sim); recs.push(rec); const g = DD.Ghost.fit(recs, { prior: DD.GHOST_PRIOR, day: d, budgetMs: 1500 }), r = await night({ net, ghost: g.net || g, day: d, seconds: +secs, seed: d * 7, cloneShare: +(process.env.SHARE || 0.7) });
       net = DD.decodeNet(r.net); line.push(`night ${d}: clone ${pc(r.before.win)} -> ${pc(r.after.win)}${r.kept ? '' : ' (not kept)'}, real ${pc(versus(me, net, 150))}`);
     }
     console.log(`${belt} vs ${me.padEnd(9)} day 1 ${pc(day0)} | ${line.join(' | ')} || players who fight differently ${pc(oth0)} -> ${pc(others.reduce((s, n) => s + versus(n, net, 50), 0) / others.length)}`);

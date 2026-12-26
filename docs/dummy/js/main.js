@@ -18,7 +18,7 @@
   const stage = new DD.Stage($('stage')), input = new DD.Input(), hall = $('hall');
   let screen = 'title', duel = null, paused = false, touch = matchMedia('(pointer: coarse)').matches;
   function show(name) {
-    screen = name; $('app').dataset.screen = name || 'bout';
+    screen = name; $('app').dataset.screen = name || 'bout'; if (name && name !== 'pause') { $('call').className = ''; $('call').textContent = ''; }
     for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 's-' + name;
     const el = name && $('s-' + name); if (el) el.scrollTop = 0;
     $('hint').hidden = touch || !!name || !(duel && duel.human && !duel.lesson && (!duel.week || week.day < 3));
@@ -33,7 +33,7 @@
   new ResizeObserver(fit).observe($('stage'));
   addEventListener('pointerdown', (e) => { audio.unlock(); if (e.pointerType === 'touch' && !touch) { touch = true; show(screen); } }, true);
   addEventListener('keydown', () => audio.unlock(), true);
-  function call(text, small) { const c = $('call'); c.className = ''; void c.offsetWidth; c.textContent = text; c.className = small ? 'on small' : 'on'; }
+  function call(text, small, stay) { const c = $('call'); c.className = ''; void c.offsetWidth; c.textContent = text; c.className = 'on' + (small ? ' small' : '') + (stay ? ' stay' : ''); }
   function on(id, fn, sound) { $(id).addEventListener('click', (e) => { audio.unlock(); audio.ui(sound || 'tap'); fn(e); }); }
   for (const b of document.querySelectorAll('[data-back]')) b.addEventListener('click', () => { audio.ui('back'); title(); });
   let muted = false; try { muted = localStorage.getItem(KEY + '.mute') === '1'; } catch (_) { /* fine */ }
@@ -46,6 +46,7 @@
   // ---- One bout on the stage ----
   // sides: {human} | {pilot} | {acts: Uint8Array, one per tick} | {script(sim) -> action}
   function begin(o) {
+    paused = false;
     const sim = new DD.Sim({ events: true }); sim.reset(o.reset);
     duel = Object.assign({ sim, act: [0, 0], acc: 0, wait: o.quick ? 0 : 1.25, slow: 0, over: 0, speed: 1, thought: null, tally: tally(), human: !!o.sides[0].human, ended: false }, o);
     stage.setScene(o.scene || 'day', { day: o.day || 1 }); stage.setCast(o.sides[0].kind, o.sides[1].kind);
@@ -56,14 +57,15 @@
   }
   const tally = () => ({ hits: [0, 0], heavy: [0, 0], parry: [0, 0], block: [0, 0], dmg: [0, 0], guess: 0, moves: 0 });
   const MOVE_OF = [0, 0, 0, M.GUARD, M.CUT, M.HEAVY, M.DASH_F, M.DASH_B, M.JUMP, M.JUMP, M.JUMP];
-  const seer = { p: new Float32Array(9), x: new Float32Array(DD.OBS), ready: false };
+  const seer = { p: new Float32Array(9), ready: false };
   function foresee(net, sim) { // what does the straw copy think you will do next?
-    const q = net.forward(sim.observe(0, seer.x)); let z = 0, m = -1e9; for (const v of q) m = Math.max(m, v);
-    seer.p.fill(0); for (let k = 0; k < q.length; k++) { const e = Math.exp(q[k] - m), mv = MOVE_OF[k]; if (mv) { seer.p[mv === M.CUT && sim.f[0].y > 0 ? M.AIRCUT : mv] += e; z += e; } }
+    const o = DD.Ghost.odds(net, sim, 0), air = sim.f[0].y > 0; let z = 0; seer.p.fill(0);
+    for (let k = 0; k < o.length; k++) { const mv = MOVE_OF[k]; if (mv) { seer.p[mv === M.CUT && air ? M.AIRCUT : mv] += o[k]; z += o[k]; } }
     for (let k = 0; k < 9; k++) seer.p[k] /= z || 1; seer.ready = true;
   }
   function stepDuel() {
     const d = duel, s = d.sim;
+    if (d.replay && s.frame >= d.sides[0].frames.length) { s.done = true; d.over = d.over || 0.001; return; }
     if (s.frame % C.TICK === 0) {
       const t = s.frame / C.TICK;
       for (let i = 0; i < 2; i++) {
@@ -87,7 +89,7 @@
   function count(e) {
     const t = duel.tally;
     if (e.type === 'hit' || e.type === 'break') { t.hits[e.who]++; t.dmg[e.who] += e.extra || 0; if (e.extra === C.HEAVY.dmg || e.type === 'break') t.heavy[e.who]++; pips(); }
-    if (e.type === 'parry') { t.parry[e.who]++; if (duel.human) call(e.who === 0 ? 'Parried' : 'It parried', true); }
+    if (e.type === 'parry') { t.parry[e.who]++; if (duel.human) call(e.who === 0 ? 'Parried' : 'It parried', true); if (duel.lesson) duel.told2 = duel.sim.frame; }
     if (e.type === 'block') t.block[e.who]++;
     if (e.type === 'end') { pips(); if (!duel.quick) call(e.extra === 'time' ? 'Time' : e.who === 0 ? (duel.human ? 'Down it goes' : 'Down') : duel.human ? 'You are down' : 'Down'); }
   }
@@ -140,7 +142,7 @@
     const dt = Math.min(0.05, (now - last) / 1000); last = now; input.gamepad();
     const d = duel;
     if (d && !paused) {
-      if (d.wait > 0) d.wait -= dt;
+      if (d.wait > 0) { d.wait -= dt; input.buf = null; }
       else if (stage.hitstop > 0) stage.hitstop = Math.max(0, stage.hitstop - dt * (d.speed > 1.5 ? 3 : 1));
       else if (!d.sim.done) { d.acc = Math.min(0.12, d.acc + dt * d.speed); while (d.acc >= 1 / 60 && !d.sim.done) { d.acc -= 1 / 60; stepDuel(); if (stage.hitstop > 0) break; } }
       if (d.over) { d.over += dt; if (d.over > (d.quick ? 0.9 : 2.3) && !d.ended) { d.ended = true; d.onEnd(d.sim.winner, d); } }
@@ -172,7 +174,7 @@
   function title() {
     if (night) { night.cancel(); night = null; }
     duel = null; paused = false; stage.setScene('title', { day: week ? Math.min(7, week.day) : 1 }); stage.setCast('player', 'dummy'); audio.music('title', 0.4); show('title');
-    const c = $('btn-continue'); c.hidden = !week || week.phase === 'end'; if (week) c.textContent = week.phase === 'night' ? `Continue ${DAYS[week.day - 1]} night` : `Continue ${DAYS[week.day - 1]}`;
+    const c = $('btn-continue'); c.hidden = !week; if (week) c.textContent = week.phase === 'end' ? 'See how the week went' : week.phase === 'night' ? `Continue ${DAYS[week.day - 1]} night` : `Continue ${DAYS[week.day - 1]}`;
     $('btn-start').textContent = week && week.phase !== 'end' ? 'Start over' : 'Start the week'; $('btn-start').classList.toggle('go', c.hidden);
   }
   const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold, and still fumbles. Start here.'], ['yellow', 'A regular', 'Punishes sloppy misses from the first bell. Expect to lose some days.'], ['black', 'The best it has been', 'Its whole training run behind it. None of our scripted fighters can live with it. You are welcome to try.']];
@@ -181,10 +183,11 @@
   const beltLine = (b) => (b ? `${num(b.bouts)} practice bouts. Beats the scripted test fighters ${pct(b.winRate || 0)} of the time.` : '');
   on('btn-start', () => {
     $('courses').innerHTML = COURSES.map(([id, n, t]) => { const b = belts().find((x) => x.id === id); return `<button type="button" data-c="${id}"><b>${n}</b><span>${t} ${b ? beltLine(b) : ''}</span>${b ? meter(b) : ''}</button>`; }).join('');
+    $('course-warn').hidden = !(week && week.phase !== 'end'); if (week) $('course-warn').textContent = `Picking one ends the week you are in (${DAYS[Math.min(7, week.day) - 1]}).`;
     show('course');
   });
   $('courses').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; audio.ui('stamp'); week = { v: 1, course: b.dataset.c, day: 1, wins: [], net: beltNet(b.dataset.c), ghost: null, recs: [], notes: null, guess: [], nights: [], phase: 'morning' }; save(); morning(); });
-  on('btn-continue', () => { if (week.phase === 'night') goNight(); else morning(); }, 'start');
+  on('btn-continue', () => { if (week.phase === 'end') ending(); else if (week.phase === 'night') goNight(); else morning(); }, 'start');
   on('btn-how', () => show('how'));
   on('btn-spar', () => {
     const mine = week ? [['mine', 'Your dummy', `As it stands on ${DAYS[Math.min(7, week.day) - 1]}. ${week.nights.length} ${week.nights.length === 1 ? 'night' : 'nights'} of studying you.`]] : [];
@@ -213,22 +216,22 @@
     const come = (s, act) => (near(s) > 104 ? A.FWD : act);
     const steps = [
       { t: `Walk up to it (${k('A and D', 'left thumb')})`, foe: () => A.IDLE, ok: (e, s) => near(s) < 112 },
-      { t: `Cut it (${k('J', 'Cut')})`, foe: () => A.IDLE, ok: (e) => e && e.type === 'hit' && e.who === 0 },
+      { t: `Cut it (${k('J', 'Cut')})`, foe: () => A.IDLE, ok: (e) => e && e.type === 'hit' && e.who === 0 && e.extra === C.CUT.dmg },
       { t: `It guards now. Break that with a heavy (${k('K', 'Heavy')})`, foe: () => A.GUARD, ok: (e) => e && e.type === 'break' && e.who === 0 },
       { t: `Its turn. Hold guard (${k('L', 'Guard')})`, foe: (s) => (s.frame % 70 < 6 ? come(s, A.CUT) : come(s, A.IDLE)), ok: (e) => e && (e.type === 'block' || e.type === 'parry') && e.who === 0 },
-      { t: `Dash through its blade (${k('Shift', 'Dash')})`, foe: (s) => (s.frame % 90 < 6 ? come(s, A.HEAVY) : come(s, A.IDLE)), ok: (e) => e && e.type === 'dash' && e.who === 0 },
+      { t: `Dash as it thrusts. You slip through (${k('Shift', 'Dash')})`, foe: (s) => (s.frame % 90 < 6 ? come(s, A.HEAVY) : come(s, A.IDLE)), ok: (e) => e && e.type === 'dash' && e.who === 0 && duel.sim.f[1].st === S.HEAVY },
       { t: `Jump, then cut in the air (${k('W, then J', 'Jump, then Cut')})`, foe: () => A.IDLE, ok: (e) => e && e.type === 'hit' && e.who === 0 && duel.sim.f[0].y > 0 },
       { t: 'Raise your guard just as it lands to parry. Worth learning', foe: (s) => (s.frame % 100 < 6 ? come(s, A.HEAVY) : come(s, A.IDLE)), ok: (e) => e && e.type === 'parry' && e.who === 0 },
     ];
-    let n = 0, told = 0; const done = () => { n++; told = 0; audio.ui('stamp'); if (n >= steps.length) { call('That is all of it'); setTimeout(() => { if (duel && duel.lesson) leaveLesson(); }, 1700); } };
+    let n = 0, told = -1, mine = null; const done = () => { n++; told = -1; audio.ui('stamp'); if (n >= steps.length) { call('That is all of it'); setTimeout(() => { if (duel === mine) leaveLesson(); }, 1700); } };
     begin({ lesson: true, title: 'Warm up', day: 2, reset: { time: 60 * 60 * 30 }, sides: [{ human: true, kind: 'player', name: 'You' }, { kind: 'straw', name: 'Straw', script: (s) => {
       if (n >= steps.length) return A.IDLE;
-      if (told === 0 || s.frame - told > 260) { told = s.frame || 1; call(steps[n].t, true); }
+      if (told < 0 || (duel.told2 && s.frame - duel.told2 > 70)) { told = s.frame; duel.told2 = 0; call(steps[n].t, true, true); }
       if (s.f[0].hp < 5) { s.f[0].hp = C.HP; pips(); } if (s.f[1].hp < 5) { s.f[1].hp = C.HP; pips(); }
       if (!steps[n].foe) return A.IDLE; if (steps[n].ok(null, s)) done();
       return n < steps.length ? steps[n].foe(s) : A.IDLE;
     } }], onEvent: (e) => { if (n < steps.length && steps[n].ok(e, duel.sim)) done(); }, onEnd: leaveLesson });
-    audio.setDay(1); audio.music('day', 0.1); show(null);
+    mine = duel; audio.setDay(1); audio.music('day', 0.1); show(null);
   }
 
   // ---- The week ----
@@ -243,9 +246,9 @@
   ];
   function weekStrip(el) { el.innerHTML = DAYS.map((d, i) => { const w = week.wins[i]; return `<div class="${w === undefined ? (i === week.day - 1 && week.phase !== 'end' ? 'now' : '') : w ? 'w' : 'l'}">${d.slice(0, 3)}<br>${w === undefined ? '&nbsp;' : w ? 'You' : 'It'}</div>`; }).join(''); }
   function morning() {
-    duel = null; week.phase = 'morning'; save(); stage.setScene('day', { day: week.day }); stage.setCast('player', 'dummy'); audio.setDay(week.day); audio.music('day', 0); audio.ui('page');
+    duel = null; paused = false; week.phase = 'morning'; save(); stage.setScene('day', { day: week.day }); stage.setCast('player', 'dummy'); audio.setDay(week.day); audio.music('day', 0); audio.ui('page');
     $('m-day').textContent = DAYS[week.day - 1]; const n = week.nights[week.nights.length - 1];
-    $('m-text').textContent = WORDS[week.day - 1] + (n ? (n.kept ? ` It beat the straw you in ${pct(n.after)} of its bouts by morning, up from ${pct(n.before)}.` : n.before > 0.88 ? ' It has run out of things to learn from the old you. Bring it a new one.' : ' It practised all night and learned nothing it could use. You gave it a hard time.') : '');
+    $('m-text').textContent = WORDS[week.day - 1] + (n ? (n.kept ? (pct(n.after) === pct(n.before) ? ` It still beats the straw you in ${pct(n.after)} of its bouts.` : ` It beat the straw you in ${pct(n.after)} of its bouts by morning. When you left it was ${pct(n.before)}.`) : n.before > 0.88 ? ' It has run out of things to learn from the old you. Bring it a new one.' : ' It practised all night and learned nothing it could use. You gave it a hard time.') : '');
     $('btn-warm').hidden = week.day > 1;
     weekStrip($('m-week')); show('morning');
   }
@@ -276,7 +279,7 @@
     $('r-stats').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
     $('btn-replay').hidden = !(d.week && d.rec.bouts.length); $('btn-replay').onclick = () => { audio.ui('page'); watchBack(w, d); };
     $('btn-again').hidden = !again; $('btn-again').onclick = again && (() => { audio.ui('start'); again(); });
-    $('btn-night').textContent = !d.week ? 'Leave the hall' : week.phase === 'end' ? 'See the week' : 'Go home for the night'; $('btn-night').onclick = () => { audio.ui('page'); if (!d.week) title(); else if (week.phase === 'end') ending(); else goNight(); };
+    $('btn-night').textContent = !d.week ? 'Leave the hall' : week.phase === 'end' ? 'See the week' : 'Go home for the night'; $('btn-night').onclick = () => { audio.ui('page'); if (!d.week && !(d.sides[1].kind === 'straw' && week && week.phase === 'end')) title(); else if (week.phase === 'end') ending(); else goNight(); };
     audio.music(seen ? 'night' : w === 0 ? 'win' : 'lose', 0.5); show('result');
   }
 
@@ -306,7 +309,7 @@
           if (night !== token.n) return; night = null; const kept = r.kept !== false;
           week.net = r.net; week.ghost = code; week.nights.push({ before: r.before.win, after: r.after.win, bouts: r.bouts, updates: r.updates, kept }); week.day++; week.phase = 'morning'; save();
           $('n-bouts').textContent = num(r.bouts); $('n-win').textContent = pct(r.after.win);
-          $('n-text').textContent = kept ? `Before tonight it beat the straw you ${pct(r.before.win)} of the time. Now it is ${pct(r.after.win)}.` : r.before.win > 0.88 ? `It already beat the straw you ${pct(r.before.win)} of the time. It had nothing left to learn from how you fight.` : 'Nothing it tried tonight worked better than what it already does. It keeps yesterday\u2019s brain.';
+          $('n-text').textContent = kept ? (pct(r.before.win) === pct(r.after.win) ? `It already beat the straw you ${pct(r.before.win)} of the time, and it still does. It has nearly run out of you to learn.` : `Before tonight it beat the straw you ${pct(r.before.win)} of the time. Now it is ${pct(r.after.win)}.`) : r.before.win > 0.88 ? `It already beat the straw you ${pct(r.before.win)} of the time. It had nothing left to learn from how you fight.` : 'Nothing it tried tonight worked better than what it already does. It keeps yesterday\u2019s brain.';
           $('btn-dawn').hidden = false; audio.ui('stamp');
         },
       });
@@ -330,7 +333,7 @@
     duel = null; week.phase = 'end'; save(); const w = week.wins.filter(Boolean).length, g = week.guess.filter((x) => x != null), bouts = week.nights.reduce((a, n) => a + n.bouts, 0);
     $('e-head').textContent = w >= 6 ? 'It never worked you out' : w >= 4 ? 'You stayed ahead of it' : w >= 2 ? 'It knows you now' : 'You taught the dummy';
     $('e-text').textContent = `You took ${w} of 7 days. ${w >= 4 ? 'It will be standing here on Monday regardless.' : 'There is a straw figure in the store room that could finish the week without you.'}`;
-    weekStrip($('e-week')); const recs = week.recs.map((r) => DD.Recorder.fromJSON(r)), top = DD.habits(recs)[0], rows = [[num(bouts), 'practice bouts it fought against a copy of you']];
+    weekStrip($('e-week')); const recs = week.recs.map((r) => DD.Recorder.fromJSON(r)), top = DD.habits(recs)[0], rows = [[num(bouts), 'practice bouts in six nights, most of them against a copy of you']];
     if (g.length) { rows.push([pct(g[0]), 'of your moves guessed on the first day it had a copy']); rows.push([pct(g[g.length - 1]), 'guessed on the last']); }
     $('e-lines').innerHTML = rows.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('') + (top ? `<div><b>Your tell</b>${esc(top.text)}</div>` : '');
     $('btn-self').hidden = !week.ghost; $('copy-msg').textContent = ''; stage.setScene('title', { day: 7 }); audio.music('title', 0.6); show('end'); endChart();
@@ -345,14 +348,17 @@
     s += `<text x="44" y="14" font-size="14" font-weight="700">Bars: wins against your straw copy, before and after each night</text>` + (g.length ? `<text x="${narrow ? 44 : W}" y="${narrow ? 32 : 14}" text-anchor="${narrow ? 'start' : 'end'}" font-size="14" font-weight="700" fill="#c5320f">Red: your moves guessed</text>` : '');
     svg.innerHTML = s;
   }
+  new ResizeObserver(() => { if (screen === 'end') endChart(); }).observe($('e-chart'));
   on('btn-self', () => spar('self'), 'start'); on('btn-newweek', () => $('btn-start').click());
-  on('btn-copy', () => { const ok = () => { $('copy-msg').textContent = 'Copied. A friend can paste it under Free sparring and fight the dummy you raised.'; }; navigator.clipboard.writeText(week.net).then(ok, () => { $('copy-msg').textContent = 'The browser would not let us copy. Try again after clicking the page.'; }); });
+  on('btn-copy', () => { const ok = () => { $('copy-msg').textContent = 'Copied. A friend can paste it under Free sparring and fight the dummy you raised.'; }; const byHand = () => { const t = $('brain-out'); t.hidden = false; t.value = week.net; t.focus(); t.select(); let done = false; try { done = document.execCommand('copy'); } catch (_) { /* by hand, then */ } if (done) { t.hidden = true; ok(); } else $('copy-msg').textContent = 'The browser would not let us copy it for you. It is all selected below: copy it by hand.'; };
+    (navigator.clipboard ? navigator.clipboard.writeText(week.net) : Promise.reject()).then(ok, byHand); });
 
   // ---- Watch it learn: any snapshot against any other ----
   const arch = { l: null, r: null };
   function archive() {
     const list = belts().map((b) => [b.id, b.name]); if (week) list.push(['mine', 'Your dummy']); if (week && week.ghost) list.push(['self', 'The straw you']);
     const opts = list.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); $('arch-l').innerHTML = $('arch-r').innerHTML = opts;
+    for (const k of ['l', 'r']) if (!list.some(([v]) => v === arch[k])) arch[k] = null;
     arch.l = arch.l || belts()[0]?.id; arch.r = arch.r || 'black'; $('arch-l').value = arch.l; $('arch-r').value = arch.r;
     const T = DD.TRAINING; $('arch-text').textContent = T ? `Nobody told it how to fight. It played ${num(T.bouts)} bouts, mostly against itself, and kept what worked. Tap a point to put that brain on the right.` : 'Nobody told it how to fight.';
     archDuel(); show('archive'); drawCurve(); audio.setDay(5); audio.music('title', 0.8);
