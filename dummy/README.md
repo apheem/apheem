@@ -24,11 +24,22 @@ them is how many of your moves the straw copy guessed. After a bout, "Watch it b
 
 ## Does the studying work?
 
-STUDY_TABLE
+Measured with scripted fighters standing in for people (`study-check.js`, beginner course, six styles, 150 bouts for
+each number, 6 second nights). Each fighter has one bout a day recorded; the dummy never trains on the real fighter,
+only on the straw copy.
+
+| The dummy's win rate | Before | After one night | After two |
+|---|---|---|---|
+| Against the fighter it studied (average of six) | 39% | 61% | 64% |
+| Against fighters with a different style | 40% | not measured | 54% |
+
+By style, from day one to after two nights: jumper 15% to 60%, heavy hitter 42% to 73%, rusher 38% to 62%,
+turtle 43% to 67%, whiff punisher 57% to 61%, mixer 39% to 59%. So the nights work, and changing how you fight
+takes back a good part of what it learned. These are bots, not people. Expect a few points of noise.
 
 ## Tests
 
     cd dummy/tests
     node night-check.js                              # recording, cloning, a night of learning
-    node study-check.js white 4 2 0.16               # the table above
+    node study-check.js white 6 2 0.16               # the table above (slow; pass a style name to split it up)
     node week-check.js /tmp/shots desktop 7 2        # plays a whole week in Chromium (needs playwright)

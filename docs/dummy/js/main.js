@@ -177,7 +177,7 @@
     const c = $('btn-continue'); c.hidden = !week; if (week) c.textContent = week.phase === 'end' ? 'See how the week went' : week.phase === 'night' ? `Continue ${DAYS[week.day - 1]} night` : `Continue ${DAYS[week.day - 1]}`;
     $('btn-start').textContent = week && week.phase !== 'end' ? 'Start over' : 'Start the week'; $('btn-start').classList.toggle('go', c.hidden);
   }
-  const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold, and still fumbles. Start here.'], ['yellow', 'A regular', 'Punishes sloppy misses from the first bell. Expect to lose some days.'], ['black', 'The best it has been', 'Its whole training run behind it. None of our scripted fighters can live with it. You are welcome to try.']];
+  const COURSES = [['white', 'A beginner', 'Knows which end of the sword to hold, and still fumbles. Start here.'], ['yellow', 'A regular', 'Punishes sloppy misses from the first bell. Expect to lose some days.'], ['black', 'The best it has been', 'Its whole training run behind it. You are welcome to try.']];
   const FUMBLE = { white: 0.16, yellow: 0.11, black: 0.02 }; // how often it takes its second-best idea
   const meter = (b, col) => `<u style="--w:${Math.round((b.winRate || 0) * 100)}%;--b:${col || '#e9b44c'}"></u>`;
   const beltLine = (b) => (b ? `${num(b.bouts)} practice bouts. Beats the scripted test fighters ${pct(b.winRate || 0)} of the time.` : '');
@@ -255,7 +255,7 @@
   on('btn-home', title, 'back');
   on('btn-fight', () => {
     const rec = new DD.Recorder(); let ghost = null; if (week.ghost) ghost = DD.decodeNet(week.ghost);
-    begin({ week: true, title: DAYS[week.day - 1], day: week.day, rec, ghost, mind: true, sides: [{ human: true, kind: 'player', name: 'You' }, { kind: 'dummy', name: week.nights.length ? `Dummy, ${week.nights.length} ${week.nights.length === 1 ? 'night' : 'nights'} on you` : 'Dummy', pilot: new DD.Pilot(DD.decodeNet(week.net), { temp: FUMBLE[week.course] || 0.03 }) }], onEnd: afterBout });
+    begin({ week: true, title: DAYS[week.day - 1], day: week.day, rec, ghost, mind: true, sides: [{ human: true, kind: 'player', name: 'You' }, { kind: 'dummy', name: week.nights.length ? `Dummy, ${week.nights.length} ${week.nights.length === 1 ? 'night' : 'nights'} in` : 'Dummy', pilot: new DD.Pilot(DD.decodeNet(week.net), { temp: FUMBLE[week.course] || 0.03 }) }], onEnd: afterBout });
     show(null);
   }, 'start');
   function afterBout(w, d) {
@@ -360,7 +360,7 @@
     const opts = list.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join(''); $('arch-l').innerHTML = $('arch-r').innerHTML = opts;
     for (const k of ['l', 'r']) if (!list.some(([v]) => v === arch[k])) arch[k] = null;
     arch.l = arch.l || belts()[0]?.id; arch.r = arch.r || 'black'; $('arch-l').value = arch.l; $('arch-r').value = arch.r;
-    const T = DD.TRAINING; $('arch-text').textContent = T ? `Nobody told it how to fight. It played ${num(T.bouts)} bouts, mostly against itself, and kept what worked. Tap a point to put that brain on the right.` : 'Nobody told it how to fight.';
+    const T = DD.TRAINING; $('arch-text').textContent = T ? `Nobody told it how to fight. It played ${num(T.bouts)} bouts against itself, its older selves and a few scripted fighters, and kept what worked. Tap a point to put that brain on the right.` : 'Nobody told it how to fight.';
     archDuel(); show('archive'); drawCurve(); audio.setDay(5); audio.music('title', 0.8);
   }
   function archDuel() { const l = rival(arch.l), r = rival(arch.r); if (l.kind === 'dummy' && !(l.pilot instanceof DD.Pilot)) l.kind = 'straw'; l.pilot.temp = l.pilot.temp || 0.03; begin({ quick: true, day: 5, sides: [l, r], mind: r.pilot instanceof DD.Pilot, onEnd: () => { if (screen === 'archive') { archDuel(); show('archive'); } } }); }
