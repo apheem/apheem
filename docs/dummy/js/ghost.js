@@ -19,16 +19,16 @@
   }
 
   // What a fighter must have pressed in the last step, read from how its state changed (was = its state before the step)
-  function effective(p, was) {
+  function effective(p, was, dx) {
     if (p.moveAge === 1 && p.m1 !== M.NONE) {
       switch (p.m1) {
         case M.GUARD: return A.GUARD; case M.CUT: return A.CUT; case M.HEAVY: return A.HEAVY; case M.AIRCUT: return A.CUT;
         case M.DASH_F: return A.DASH_F; case M.DASH_B: return A.DASH_B;
-        default: return p.vx === 0 ? A.JUMP : p.vx * p.face > 0 ? A.JUMP_F : A.JUMP_B;
+        default: { const v = dx === undefined || p.vx !== 0 || p.lastDmgAge > 0 ? p.vx : Math.abs(dx) > 2 ? dx : 0; return v === 0 ? A.JUMP : v * p.face > 0 ? A.JUMP_F : A.JUMP_B; } // (struck as it left the floor: go by how far it moved)
       }
     }
     if (p.walk) return was === S.GUARD ? (p.walk > 0 ? A.DASH_F : A.DASH_B) : p.walk > 0 ? A.FWD : A.BACK;
-    return p.st === S.GUARD ? A.GUARD : A.IDLE;
+    return p.st === S.GUARD || (was === S.GUARD && p.st === S.STUN && p.dur === C.BREAK_STUN) ? A.GUARD : A.IDLE;
   }
 
   // One recorder per day. start() / frame() / end() around each bout; several bouts may go into one recorder.
@@ -44,11 +44,11 @@
       else this.close(b, sim);
       if (b.n >= b.a0.length) { for (const k of ['a0', 'a1']) { const u = new Uint8Array(b.n * 2); u.set(b[k]); b[k] = u; } const t = new Float32Array(b.n * 4); t.set(b.track); b.track = t; }
       b.a0[b.n] = action; b.known = foeAction !== undefined && foeAction !== null; if (b.known) b.a1[b.n] = foeAction;
-      b.was = q.st; b.open = true; b.n++;
+      b.was = q.st; b.qx = q.x + q.push; b.open = true; b.n++;
     }
     close(b, sim) {
       if (!b.open) return; const k = b.n - 1, p = sim.f[0], q = sim.f[1];
-      if (!b.known) b.a1[k] = effective(q, b.was);
+      if (!b.known) b.a1[k] = effective(q, b.was, q.x - b.qx);
       b.track[2 * k] = p.x + p.hp * 1000; b.track[2 * k + 1] = q.x + q.hp * 1000; b.open = false;
     }
     end(sim) {

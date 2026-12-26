@@ -15,7 +15,7 @@ if (!isMainThread) {
   const old = new DD.Pilot(new DD.Net(SIZES), { eps: 0.03, rand: r }), bots = DD.BOTS.map((k) => new DD.Bot(k, r)), drills = DD.DRILLS.map((k) => new DD.Bot(k, r));
   const ar = new TArena(me, me2, L, L); let owed = 0, seen = 0;
   while (!Atomics.load(ctl, 0)) {
-    const f = frac[0]; me.eps = EPS(f) * (0.4 + 1.2 * r()); me2.eps = EPS(f) * (0.4 + 1.2 * r()); const B = Atomics.load(ctl, 1), warm = Math.min(1, 0.02 + B / 4000); L.adam.lr = LR(f) * Math.min(1, warm * 2); // a slow first lesson
+    const f = frac[0]; me.eps = EPS(f) * (0.4 + 1.2 * r()); me2.eps = Math.max(EPS(f) * (0.4 + 1.2 * r()), 0.04 + 0.2 * r()); old.eps = 0.02 + 0.18 * r(); const B = Atomics.load(ctl, 1), warm = Math.min(1, 0.02 + B / 4000); L.adam.lr = LR(f) * Math.min(1, warm * 2); // a slow first lesson
     const u = r(), side = r() < 0.5 ? 0 : 1, nl = Math.min(SLOTS, Atomics.load(ctl, 4)); let opp = me2, feed = L;
     if (u < 0.12) { opp = drills[(r() * drills.length) | 0]; feed = null; }
     else if (u < 0.44) { opp = bots[(r() * bots.length) | 0]; feed = r() < 0.4 ? L : null; }

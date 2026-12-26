@@ -23,7 +23,7 @@
   const NIGHT = { wall: '#0f3b44', dot: '#0a2f38', sky: '#17606a', sun: '#f3e6cf', sx: 34, sy: 34, sr: 40, far: '#0f4a54', near: '#07222a', fa: '#22403f', fb: '#1c3838', line: '#0b2226', pool: '#b8743a', shade: '#1c1512', rim: '#ffc878', fx: 'motes', night: true };
 
   for (const d of DAYS.concat(NIGHT)) if (d) { // ghosts of a dash: the wall colour printed over with the fighter's
-    d.g0 = [.72, .5, .3, .14].map((k) => blend(d.wall, d.night ? '#5fb3b0' : INK, k * (d.night ? .8 : 1))); d.g1 = [.8, .56, .34, .16].map((k) => blend(d.wall, STRAW, k)); d.rack = blend(d.wall, INK, d.night ? .1 : .34);
+    d.g0 = [.76, .58, .42, .28].map((k) => blend(d.wall, d.night ? '#5fb3b0' : INK, k * (d.night ? .8 : 1))); d.g1 = [.85, .66, .48, .32].map((k) => blend(d.wall, STRAW, k)); d.rack = blend(d.wall, INK, d.night ? .1 : .34);
   }
   const WF = 0.82, EYE = 150, WY = EYE * (1 - WF); // back wall scale, eye height, wall foot in world units
   const WINX = 450, WINY = 186, WINR = 138;
@@ -416,7 +416,7 @@
         case 'hit': case 'break': {
           const heavy = e.type === 'break' || e.extra >= 4, F = this.sideOf(e.who);
           this.hitstop = Math.max(this.hitstop, heavy ? .13 : .07); this.kick(heavy ? 13 : 6); this.punch = Math.max(this.punch, heavy ? 1 : .4);
-          this.burst(e.x, e.y, heavy ? 58 : 40, heavy); this.debris(o, e.x, e.y, F, heavy ? 22 : 12);
+          this.burst(e.x, e.y, heavy ? 50 : 33, heavy); this.debris(o, e.x, e.y, F, heavy ? 22 : 12);
           if (heavy) { this.crack(e.x); this.dust(e.x, 7, 0); }
           if (e.type === 'break') this.sparks(e.x, e.y, 10, F);
           break;
@@ -547,7 +547,7 @@
       // afterimages
       a.trailT -= dt;
       if (st === S.DASH && !sim.done && a.trailT <= 0) { a.trailT = .048; a.trail.push({ x: a.x, y: a.y, f: a.faceS, t: 0, J: a.J.slice() }); }
-      for (const q of a.trail) q.t += dt; while (a.trail.length && a.trail[0].t > .24) a.trail.shift();
+      for (const q of a.trail) q.t += dt; while (a.trail.length && a.trail[0].t > .19) a.trail.shift();
       // coming apart
       if (st === S.KO) {
         const dir = q.x < f.x ? 1 : -1;
@@ -712,7 +712,7 @@
     }
     drawFighter(g, a, s, oy, bg) {
       const local = (x, y, f, dx, dy) => g.setTransform(s * f, 0, 0, -s, this.ox + (x + (dx || 0)) * s, oy - (y + (dy || 0)) * s), night = this.pal.night;
-      if (bg) for (const q of a.trail) { local(q.x, q.y, q.f); g.fillStyle = (a.kind === 'player' ? this.pal.g0 : this.pal.g1)[Math.min(3, q.t / .24 * 4 | 0)]; g.beginPath(); figPath(g, q.J, a.kind); g.fill(); }
+      if (bg) for (const q of a.trail) { local(q.x, q.y, q.f); g.fillStyle = (a.kind === 'player' ? this.pal.g0 : this.pal.g1)[Math.min(3, q.t / .19 * 4 | 0)]; g.beginPath(); figPath(g, q.J, a.kind); g.fill(); }
       if (a.broken) return;
       if (!bg) { local(a.x, a.y, a.faceS); g.fillStyle = INK; a.flat = INK; g.beginPath(); figPath(g, a.J, a.kind); g.fill(); g.beginPath(); if (!a.noSword) swordPath(g, a.J[J_FH], a.J[J_FH + 1], a.J[J_SA]); g.fill(); if (a.kind !== 'dummy') { a.flat = this.toneBg === BONE ? VERM : BONE; ribbon(g, a, a.sash); } a.flat = null; return; }
       // light from the round window: a misregistered second printing, just off the edge of the figure
@@ -731,17 +731,17 @@
       }
       if (f.st === S.GUARD && f.fresh && f.t <= C.PARRY_T + 1) { g.setTransform(s * a.faceS, 0, 0, -s, this.ox + a.x * s, oy - a.y * s); g.strokeStyle = BONE; g.lineWidth = 4.5 * (1 - f.t / 11); g.beginPath(); g.arc(6, 74, 48, -.75, .85); g.stroke(); }
       const m = a.smear; if (!m) return;
-      const col = a.kind === 'player' ? BONE : STRAW, edge = a.kind === 'player' ? '#fffaf0' : '#f7823a', tone = this.tone > 0;
+      const col = a.kind === 'player' ? BONE : STRAW, edge = a.kind === 'player' ? '#fffaf0' : '#f7823a', tone = this.tone > 0, tc = this.toneBg === VERM ? BONE : VERM;
       g.setTransform(s * (a.faceS > 0 ? 1 : -1), 0, 0, -s, this.ox + a.x * s, oy - a.y * s);
       if (m.k === S.HEAVY) {
         const u = m.t / .22; if (u > 1) return; const x1 = 132, x0 = lerp(6, 104, u * u), w = 15 * (1 - u);
-        for (let p = 0; p < 2; p++) { g.fillStyle = tone ? VERM : p ? edge : col; const k = p ? .4 : 1; g.beginPath(); g.moveTo(x0, 68); g.quadraticCurveTo(lerp(x0, x1, .72), 68 + w * 1.5 * k, x1, 66); g.quadraticCurveTo(lerp(x0, x1, .72), 66 - w * 1.5 * k, x0, 68); g.fill(); }
-        g.strokeStyle = tone ? VERM : col; g.lineWidth = 2.6 * (1 - u); g.beginPath(); for (const [y, a0, l] of [[92, -10, 70], [48, 0, 84], [82, 26, 66], [34, -24, 50]]) { g.moveTo(a0 + u * 50, y); g.lineTo(a0 + l + u * 44, y); } g.stroke(); return;
+        for (let p = 0; p < 2; p++) { g.fillStyle = tone ? tc : p ? edge : col; const k = p ? .4 : 1; g.beginPath(); g.moveTo(x0, 68); g.quadraticCurveTo(lerp(x0, x1, .72), 68 + w * 1.5 * k, x1, 66); g.quadraticCurveTo(lerp(x0, x1, .72), 66 - w * 1.5 * k, x0, 68); g.fill(); }
+        g.strokeStyle = tone ? tc : col; g.lineWidth = 2.6 * (1 - u); g.beginPath(); for (const [y, a0, l] of [[92, -10, 70], [48, 0, 84], [82, 26, 66], [34, -24, 50]]) { g.moveTo(a0 + u * 50, y); g.lineTo(a0 + l + u * 44, y); } g.stroke(); return;
       }
       const u = m.t / .24, air = m.k === S.AIRCUT; if (u > 1) return;
       const cx = 14, cy = 74, R = air ? 82 : 86, a0 = air ? 1.9 : 2.0, a1 = air ? -1.25 : -.72, hd = lerp(a0, a1, 1 - Math.pow(1 - clamp(u * 2.6 + .3, 0, 1), 2)), tl = lerp(a0, a1, Math.pow(u, 1.5)), T = 27 * (1 - u * u);
       for (let p = 0; p < 2; p++) {
-        g.fillStyle = tone ? VERM : p ? edge : col; g.beginPath(); const n = 16, TT = p ? T * .34 : T;
+        g.fillStyle = tone ? tc : p ? edge : col; g.beginPath(); const n = 16, TT = p ? T * .34 : T;
         for (let i = 0; i <= n; i++) { const q = lerp(tl, hd, i / n); g[i ? 'lineTo' : 'moveTo'](cx + Math.cos(q) * R, cy + Math.sin(q) * R); }
         for (let i = n; i >= 0; i--) { const v = i / n, q = lerp(tl, hd, v), r = R - TT * Math.pow(v, .8) * (1 - Math.pow(v, 9)); g.lineTo(cx + Math.cos(q) * r, cy + Math.sin(q) * r); }
         g.fill();
@@ -774,24 +774,24 @@
       g.globalAlpha = 1;
     }
     drawFx(g) {
-      const tone = this.tone > 0;
+      const tone = this.tone > 0, tc = this.toneBg === VERM ? BONE : VERM;
       for (const b of this.bits) {
         const u = b.t / b.d;
         if (b.k === 'dust') { g.fillStyle = tone ? INK : this.pal.pool; g.beginPath(); g.arc(b.x, b.y + b.r * .4, b.r * Math.sin(Math.min(1, u * 1.15 + .25) * PI), 0, TAU); g.fill(); continue; }
-        if (b.k === 'spark') { g.strokeStyle = tone ? VERM : b.c; g.lineWidth = b.r * (1 - u); g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x - b.vx * .045, b.y - b.vy * .045); g.stroke(); continue; }
+        if (b.k === 'spark') { g.strokeStyle = tone ? tc : b.c; g.lineWidth = b.r * (1 - u); g.beginPath(); g.moveTo(b.x, b.y); g.lineTo(b.x - b.vx * .045, b.y - b.vy * .045); g.stroke(); continue; }
         if (b.k === 'ink') { const v = Math.hypot(b.vx, b.vy) || 1, st = Math.min(2.4, v / 130); g.fillStyle = INK; g.beginPath(); limb(g, b.x, b.y, b.x - b.vx / v * b.r * st, b.y - b.vy / v * b.r * st, b.r, b.r * .25); g.fill(); continue; }
         const k = u > .8 ? (1 - u) / .2 : 1, c = Math.cos(b.a), s = Math.sin(b.a);
         if (b.k === 'straw') { g.strokeStyle = tone ? INK : b.c; g.lineWidth = 2 * k; g.beginPath(); g.moveTo(b.x - c * b.r * .6, b.y - s * b.r * .6); g.lineTo(b.x + c * b.r * .6, b.y + s * b.r * .6); g.stroke(); } else { const r = b.r * k; g.fillStyle = tone ? INK : b.c; g.beginPath(); g.moveTo(b.x + c * r * 1.5, b.y + s * r * 1.5); g.lineTo(b.x - s * r * .7, b.y + c * r * .7); g.lineTo(b.x - c * r, b.y - s * r); g.lineTo(b.x + s * r * .5, b.y - c * r * .5); g.fill(); if (!tone) { g.strokeStyle = INK; g.lineWidth = .9; g.stroke(); } }
       }
       for (const e of this.fx) {
         if (e.t < 0) continue; const u = e.t / e.d;
-        if (e.k === 'ring') { const r = e.r * (1 - Math.pow(1 - u, 3)), w = e.w * (1 - u); g.strokeStyle = tone ? VERM === this.toneBg ? BONE : VERM : e.c; g.lineWidth = w; g.beginPath(); g.arc(e.x, e.y, r, 0, TAU); g.stroke(); continue; }
-        const pop = u < .3 ? .55 + u / .3 * .45 : 1, hollow = u > .45 ? (u - .45) / .55 : 0, r = e.r * pop * (1 + u * .2);
+        if (e.k === 'ring') { const r = e.r * (1 - Math.pow(1 - u, 3)), w = e.w * (1 - u); g.strokeStyle = tone ? tc : e.c; g.lineWidth = w; g.beginPath(); g.arc(e.x, e.y, r, 0, TAU); g.stroke(); continue; }
+        const pop = u < .3 ? .55 + u / .3 * .45 : 1, hollow = u > .3 ? (u - .3) / .7 : 0, r = e.r * pop * (1 + u * .2);
         for (let q = 0; q < 3; q++) {
           if (q === 2 && hollow <= 0) break;
           g.beginPath(); const n = e.n * 2, m = q === 0 ? 1.1 : q === 1 ? 1 : hollow * .98;
           for (let i = 0; i < n; i++) { const a = e.rot + i / n * TAU, j = e.j ? .72 + .56 * Math.abs(Math.sin(i * 12.9898 + e.sd)) : 1, rr = (i & 1 ? r * (e.n > 5 ? .42 : .16) : r * j) * m; g[i ? 'lineTo' : 'moveTo'](e.x + Math.cos(a) * rr, e.y + Math.sin(a) * rr); }
-          g.closePath(); if (q === 2) { g.fillStyle = tone ? this.toneBg : e.b; g.fill(); } else { g.fillStyle = q ? (tone ? VERM : e.a) : INK; g.fill(); }
+          g.closePath(); if (q === 2) { g.fillStyle = tone ? this.toneBg : e.b; g.fill(); } else { g.fillStyle = q ? (tone ? tc : e.a) : INK; g.fill(); }
         }
       }
     }
@@ -811,5 +811,4 @@
     }
   }
   DD.Stage = Stage;
-  DD._render = { solve, PO, J_FH, J_SA, BLADE }; // for the test page
 })(globalThis.DD || (globalThis.DD = {}));

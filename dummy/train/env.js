@@ -1,11 +1,12 @@
 'use strict';
 // The bout runner used for training and measuring: DD.Arena plus (1) an action is never repeated by accident after a
-// move ends in mid-tick, (2) small penalties for standing apart, for three dull seconds in a row, for hiding behind a guard and for running out the clock, (3) counters.
+// move ends in mid-tick, (2) small penalties for standing apart, for three dull seconds in a row, for hiding behind a guard and for running out the clock, and pain
+// counted at 75% of a hit given, so that it comes to you, (3) counters.
 require('../../docs/dummy/js/sim.js'); require('../../docs/dummy/js/brain.js'); require('./bots.js');
 const DD = globalThis.DD, S = DD.S, A = DD.A;
 class TArena extends DD.Arena {
   constructor(p0, p1, l0, l1, opts) {
-    super(p0, p1, l0, l1, opts); const o = opts || {}; this.far = o.far ?? 0.005; this.dull = o.dull ?? 0.008; this.shy = o.shy ?? 0.006; this.stale = 0; this.timeout = o.timeout ?? true;
+    super(p0, p1, l0, l1, opts); const o = opts || {}; this.far = o.far ?? 0.008; this.dull = o.dull ?? 0.02; this.brave = o.brave ?? 0.75; this.shy = o.shy ?? 0.006; this.stale = 0; this.timeout = o.timeout ?? true;
     this.use = [new Float64Array(DD.NA), new Float64Array(DD.NA)]; this.decisions = 0; this.frames = 0; this.kos = 0;
   }
   decide() {
@@ -21,8 +22,8 @@ class TArena extends DD.Arena {
   settle() {
     const s = this.sim, d0 = this.hp[0] - s.f[0].hp, d1 = this.hp[1] - s.f[1].hp; this.hp[0] = s.f[0].hp; this.hp[1] = s.f[1].hp; this.dealt[0] += d1; this.dealt[1] += d0;
     this.stale = d0 || d1 || s.frame <= 6 ? 0 : this.stale + 1; // ticks since anyone was hurt
-    const apart = (Math.abs(s.f[0].x - s.f[1].x) > 180 ? this.far : 0) + (this.stale > 30 ? this.dull : 0);
-    for (let i = 0; i < 2; i++) { const P = this.pend[i]; if (!P.on) continue; P.r += P.g * ((i === 0 ? d1 - d0 : d0 - d1) / 4 - apart - (s.f[i].st === S.GUARD ? this.shy : 0)); P.g *= this.gamma; }
+    const apart = (Math.abs(s.f[0].x - s.f[1].x) > 150 ? this.far : 0) + (this.stale > 25 ? this.dull : 0);
+    for (let i = 0; i < 2; i++) { const P = this.pend[i]; if (!P.on) continue; P.r += P.g * ((i === 0 ? d1 - d0 * this.brave : d0 - d1 * this.brave) / 4 - apart - (s.f[i].st === S.GUARD ? this.shy : 0)); P.g *= this.gamma; }
     if (!s.done) return false;
     const ko = s.f[0].hp <= 0 || s.f[1].hp <= 0; if (ko) this.kos++; this.frames += s.frame;
     for (let i = 0; i < 2; i++) {

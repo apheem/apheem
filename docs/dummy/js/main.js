@@ -25,7 +25,7 @@
     $('btn-pause').hidden = !(duel && duel.human && !name);
     $('pad').hidden = !(touch && duel && duel.human && !name);
     $('hud').hidden = !duel || name === 'night' || name === 'result' || name === 'morning';
-    $('mind').hidden = !(duel && duel.mind && (!name || name === 'archive')); $('bubble').hidden = true;
+    $('mind').hidden = !(duel && duel.mind && (!name || name === 'archive')); $('bubble').hidden = $('expect').hidden = true; $('btn-done').hidden = !(duel && duel.replay && !name);
     input.enabled = !!(duel && duel.human && !name); if (input.enabled) $('stage').focus({ preventScroll: true });
     fit();
   }
@@ -72,9 +72,10 @@
           if (s.canAct(i)) { d.act[i] = c.pilot.act(s, i); if (i === 1) think(c.pilot); } else d.act[i] = DD.idleFor(s, i);
         } else if (c.acts) d.act[i] = c.acts[t] || 0;
       }
+      if (d.replay && s.canAct(1)) { d.replay.act(s, 1); d.replay.last = d.sides[1].frames[s.frame] || 0; think(d.replay); }
       if (d.ghost && s.canAct(0)) foresee(d.ghost, s);
     }
-    for (let i = 0; i < 2; i++) { const c = d.sides[i]; if (c.human) d.act[i] = input.next(s, i); else if (c.script) d.act[i] = c.script(s, i); }
+    for (let i = 0; i < 2; i++) { const c = d.sides[i]; if (c.human) d.act[i] = input.next(s, i); else if (c.frames) d.act[i] = c.frames[s.frame] || 0; else if (c.script) d.act[i] = c.script(s, i); }
     if (d.rec) d.rec.frame(s, d.act[0], d.act[1]);
     const before = s.f[0].m1, age = s.f[0].moveAge;
     s.step(d.act[0], d.act[1]);
@@ -92,13 +93,14 @@
   }
   function guess(mv) {
     const t = duel.tally; let m = 1; for (let k = 2; k < 9; k++) if (seer.p[k] > seer.p[m]) m = k;
-    t.moves++; const right = m === mv; if (right) t.guess++;
+    t.moves++; const right = m === mv; if (right) { t.guess++; duel.right = performance.now(); }
+    if (duel.replay) { readout(); return; }
     if (right && seer.p[m] > 0.62 && t.moves > 3 && performance.now() - (duel.said || 0) > 7000) { duel.said = performance.now(); call('It saw that coming', true); }
     readout();
   }
   function readout() {
     const r = $('read'), t = duel && duel.tally; if (!duel) return;
-    r.hidden = !duel.human; const on = duel.ghost && t.moves > 0;
+    r.hidden = !duel.human && !duel.replay; const on = duel.ghost && t.moves > 0;
     $('read-n').textContent = on ? pct(t.guess / t.moves) : '\u2013'; $('read-t').textContent = duel.ghost ? 'of your moves guessed' : 'nothing on you yet';
     r.classList.toggle('hot', !!on && t.guess / t.moves > 0.45);
   }
@@ -150,6 +152,14 @@
     const b = $('bubble'), showB = !!(d && d.mind && d.thought && !d.over && !paused && (!screen || screen === 'archive') && d.wait <= 0);
     if (b.hidden === showB) b.hidden = !showB;
     if (showB) { const p = stage.project(d.sim.f[1].x, d.sim.f[1].y + 142), w = b.offsetWidth, L = $('stage').offsetLeft, W = L + $('stage').clientWidth; b.style.transform = `translate(${Math.max(L + 6, Math.min(W - w - 6, L + p.x - w / 2))}px,${Math.max(58, p.y - 34)}px)`; }
+    const x = $('expect'), showX = showB && !!d.replay && !!d.ghost && seer.ready; if (x.hidden === showX) x.hidden = !showX;
+    if (showX) {
+      let m = 1; for (let k = 2; k < 9; k++) if (seer.p[k] > seer.p[m]) m = k;
+      if (now - (d.toldX || 0) > 260) { d.toldX = now; x.textContent = `It expects: ${DD.MOVES[m]} ${pct(seer.p[m])}`; }
+      x.classList.toggle('right', now - (d.right || -1e9) < 700);
+      const f = d.sim.f[0], p = stage.project(f.x, f.y + 142), w = x.offsetWidth, L = $('stage').offsetLeft, near = Math.abs(p.x - stage.project(d.sim.f[1].x, 0).x) < (w + b.offsetWidth) / 2 + 12;
+      x.style.transform = `translate(${Math.max(L + 6, Math.min(L + $('stage').clientWidth - w - 6, L + p.x - w / 2))}px,${Math.max(58, p.y - (near ? 76 : 34))}px)`;
+    }
     drawMind(now);
   }
   function pause() { if (!duel || !duel.human || screen || duel.over) return; paused = true; show('pause'); }
@@ -252,16 +262,22 @@
   }
   const WON = ['It went down in pieces. They will have it back together by tonight.', 'Good. Now it knows how you did that.', 'You won. It was taking notes.'];
   const LOST = ['It did not gloat. It has no face to do it with.', 'You showed it something it could use.', 'It was waiting for that one.'];
-  function result(w, d, again) {
+  function watchBack(w, d) { // the same bout again, slower, with what it was thinking and what it expected of you
+    const b = d.rec.bouts[d.rec.bouts.length - 1], back = () => { duel = d; stage.setCast('player', 'dummy'); result(w, d, null, true); };
+    begin({ title: 'Again', day: d.day, reset: b.reset, speed: 0.6, ghost: d.ghost, mind: true, replay: new DD.Pilot(d.sides[1].pilot.net), sides: [{ kind: 'player', name: 'You', frames: b.a0 }, { kind: 'dummy', name: d.sides[1].name, frames: b.a1 }], onEnd: back });
+    $('btn-done').onclick = () => { audio.ui('back'); back(); }; audio.music('night', 0.4); show(null);
+  }
+  function result(w, d, again, seen) {
     const t = d.tally, pick = (a) => a[(Math.random() * a.length) | 0];
     $('r-head').textContent = w === 0 ? 'You win' : w === 1 ? (d.sides[1].kind === 'straw' ? 'You beat yourself' : 'It wins') : 'A draw';
-    $('r-text').textContent = d.week ? (w === -1 ? 'Even on the clock. The hall gives draws to the dummy.' : pick(w === 0 ? WON : LOST)) : 'Nothing recorded. It will not remember this.';
+    $('r-text').textContent = d.week ? (w === -1 ? 'Even on the clock. The hall gives draws to the dummy.' : d.line || (d.line = pick(w === 0 ? WON : LOST))) : 'Nothing recorded. It will not remember this.';
     const rows = [['Hits landed', `${t.hits[0]} to ${t.hits[1]}`], ['Of those, heavies', `${t.heavy[0]} to ${t.heavy[1]}`], ['Parries', `${t.parry[0]} to ${t.parry[1]}`], ['Cuts stopped on a guard', `${t.block[0]} to ${t.block[1]}`]];
     if (d.ghost && t.moves) rows.push(['Your moves its straw copy guessed', `${t.guess} of ${t.moves}`]);
     $('r-stats').innerHTML = rows.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
+    $('btn-replay').hidden = !(d.week && d.rec.bouts.length); $('btn-replay').onclick = () => { audio.ui('page'); watchBack(w, d); };
     $('btn-again').hidden = !again; $('btn-again').onclick = again && (() => { audio.ui('start'); again(); });
     $('btn-night').textContent = !d.week ? 'Leave the hall' : week.phase === 'end' ? 'See the week' : 'Go home for the night'; $('btn-night').onclick = () => { audio.ui('page'); if (!d.week) title(); else if (week.phase === 'end') ending(); else goNight(); };
-    audio.music(w === 0 ? 'win' : 'lose', 0.5); show('result');
+    audio.music(seen ? 'night' : w === 0 ? 'win' : 'lose', 0.5); show('result');
   }
 
   // ---- Night: the real training, watched through the window ----
